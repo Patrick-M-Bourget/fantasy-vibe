@@ -1,0 +1,100 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+/*
+ * Color/type/radius tokens below are generated from DESIGN.md — run
+ * `npx @google/design.md@0.4.0 export DESIGN.md --format css-tailwind`
+ * and paste the @theme block back in here rather than hand-editing values.
+ *
+ * Dark-only by design (see DESIGN.md "Do's and Don'ts"): one token set, no
+ * `.dark` class, no `prefers-color-scheme` branch, nothing to keep in sync.
+ */
+@theme {
+  --color-background: #0d0d0d;
+  --color-foreground: #ffffff;
+  --color-card: #1a1a19;
+  --color-card-foreground: #ffffff;
+  --color-popover: #1a1a19;
+  --color-popover-foreground: #ffffff;
+  --color-primary: #c98500;
+  --color-primary-foreground: #0d0d0d;
+  --color-secondary: #202020;
+  --color-secondary-foreground: #fafafa;
+  --color-muted: #141414;
+  --color-muted-foreground: #c3c2b7;
+  --color-accent: #1f1f1f;
+  --color-accent-foreground: #fafafa;
+  --color-destructive: #d03b3b;
+  --color-destructive-foreground: #fafafa;
+  --color-border: #ffffff1a;
+  --color-input: #ffffff26;
+  --color-ring: #c98500;
+  --color-chart-1: #3987e5;
+  --color-chart-2: #d95926;
+  --color-chart-3: #199e70;
+  --color-chart-4: #c98500;
+  --color-chart-5: #d55181;
+  --color-sidebar: #0a0a0a;
+  --color-sidebar-foreground: #c3c2b7;
+  --color-sidebar-primary: #c98500;
+  --color-sidebar-primary-foreground: #0d0d0d;
+  --color-sidebar-accent: #1a1a19;
+  --color-sidebar-accent-foreground: #fafafa;
+  --color-sidebar-border: #ffffff1a;
+  --color-sidebar-ring: #c98500;
+  --color-tier-1: #cde2fb;
+  --color-tier-2: #9ec5f4;
+  --color-tier-3: #6da7ec;
+  --color-tier-4: #3987e5;
+  --color-tier-5: #256abf;
+  --color-tier-6: #184f95;
+
+  --font-sans: "Geist Variable", "Inter", system-ui, sans-serif;
+
+  --text-display-lg: 28px;
+  --text-headline-md: 18px;
+  --text-body-md: 14px;
+  --text-body-sm: 13px;
+  --text-label-md: 13px;
+  --text-label-sm: 11px;
+  --leading-display-lg: 34px;
+  --leading-headline-md: 24px;
+  --leading-body-md: 20px;
+  --leading-body-sm: 18px;
+  --leading-label-md: 16px;
+  --leading-label-sm: 14px;
+  --tracking-display-lg: -0.01em;
+  --tracking-headline-md: -0.005em;
+  --tracking-label-md: 0.01em;
+  --tracking-label-sm: 0.04em;
+  --font-weight-display-lg: 600;
+  --font-weight-headline-md: 600;
+  --font-weight-body-md: 400;
+  --font-weight-body-sm: 400;
+  --font-weight-label-md: 500;
+  --font-weight-label-sm: 600;
+
+  --radius-base: 10px;
+  --radius-sm: calc(var(--radius-base) * 0.6);
+  --radius-md: calc(var(--radius-base) * 0.8);
+  --radius-lg: var(--radius-base);
+  --radius-xl: calc(var(--radius-base) * 1.4);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}

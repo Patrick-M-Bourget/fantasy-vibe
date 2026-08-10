@@ -1,0 +1,142 @@
+# fantasy-vibe — Implementation Plan
+
+See `PRD.md` for context, goals, non-goals, data sources, and UI layouts.
+
+## Phase 0 — Project Setup & Design System — done
+
+- Vite + React 19 + TypeScript strict, npm, `.nvmrc`, ESLint + Prettier, Vitest, GitHub remote `Patrick-M-Bourget/fantasy-vibe`
+- Tailwind v4 + shadcn/ui (Radix base, Nova preset), dark-only theme (see `DESIGN.md`)
+- `AppShell` (persistent sidebar: Cheat Sheet / Live Draft / Mock Draft / Config), `LibraryView` (dev-only gallery at `/components`)
+- `CLAUDE.md` + `.agent/` harness, `PRD.md` + `IMPLEMENTATION_PLAN.md` in-repo
+
+Two real Tailwind v4 gotchas were hit and fixed building this phase — see `.agent/memory/lessons.md` before touching any dynamic class name or adding a new typography role.
+
+## Phase 1 — Foundation + Cheat Sheet
+
+**FR1.1 — Initial configuration screen** (`DraftConfigForm`, built from shadcn `card`/`select`/`input`/`label`/`button`)
+
+- Number of teams (8–14), your pick slot (1..N), scoring type (Standard / Half-PPR / PPR)
+- Collapsed advanced section: roster construction, defaulting to 1 QB/2 RB/2 WR/1 TE/1 FLEX/1 DST/1 K, 6 bench
+- Shared config object shape reused unchanged by Phases 2 and 3
+
+**FR1.2 — Data layer**
+
+- `scripts/refresh-data.ts` fetches, joins, and aggregates — it does not just download and dump:
+  1. Fetch the DynastyProcess ID crosswalk, FFC ADP (all three scoring types — snapping to the nearest team count FFC actually supports if the configured count isn't one of them, e.g. 9/11/13-team leagues), and nflverse weekly stats + schedules.
+  2. Join Sleeper↔nflverse via the crosswalk's `sleeper_id`/`gsis_id`; join FFC ADP by normalized name+position+team (with a small manual override file, `src/data/id-overrides.json`, for known mismatches found during testing).
+  3. **Aggregate weekly stats down to per-season, per-game-average stat totals** before writing JSON — not raw weekly rows. Two reasons: (a) shipping 17-weeks × 2-seasons × ~600 players of raw rows to a static browser bundle is unnecessarily heavy for a client-only app, and (b) points-per-game is _already_ games-missed-adjusted, which resolves what "games played adjustment" means without extra logic.
+  4. Derive bye weeks from the schedule data, keyed to each player's current team.
+  5. Filter to the fantasy-relevant player universe (skill positions + DST/K, active roster) rather than shipping ~2,500 NFL players including practice-squad names nobody will draft.
+  6. Log a summary on every run: players matched per source, unmatched ADP entries, unmatched crosswalk entries — so a broken join is visible immediately, not discovered mid-draft.
+  7. Season is derived at runtime from Sleeper's `state/nfl` endpoint, never hardcoded — this is what actually makes the tool "reusable every season" rather than needing a code change each year.
+- `src/lib/sleeper.ts`: fetches the player DB **once per 24h (or on manual refresh)** — matching Sleeper's own documented policy — immediately filters to the fantasy-relevant set + the 4 fields actually used, and caches that filtered result in `localStorage` (`sleeperPlayerCache`) with a `fetchedAt` timestamp. Used to enrich the static snapshot with current team/injury-status at runtime (not bye week). Season/week state (`state/nfl`) is a tiny endpoint fetched live with no caching concern.
+
+**FR1.3 — Ranking/tiering engine** (`src/lib/scoring.ts`, `src/lib/rankings.ts`)
+
+- `scoring.ts` computes fantasy points per player from the aggregated per-season stats under the selected scoring format (Standard/Half/PPR) — one linear formula, applied client-side, not duplicated between the refresh script and the app
+- `rankings.ts` converts points to **Value Over Replacement (VORP)** per position first — replacement-level baseline derived from roster construction × team count — **before** blending with ADP rank. Raw points aren't comparable across positions (a top QB scores far more than a top TE), but ADP already reflects positional scarcity implicitly, so blending raw points directly against ADP rank would double-count scarcity inconsistently. VORP fixes that.
+- Rookies have no prior-season stats, so no computed VORP — the blend falls back to ADP alone for them rather than defaulting to zero (which would bury a first-round rookie at the bottom of the sheet, visibly wrong)
+- Group into tiers via gap-detection in the VORP+ADP value-score distribution (VBD-style cliffs), computed **overall** across positions since VORP is what makes the score cross-position-comparable in the first place
+
+**FR1.4 — Cheat sheet view** (`CheatSheet` wrapping `PlayerBoard`, tier-grouped sections, built on shadcn `badge`/`tabs`/`separator`)
+
+- Tier-grouped sections (not a flat table) — the tier boundary itself is the layout signal, not a cell value
+- Position pills filter which players appear; tier grouping stays intact within the filtered set
+- Recomputes on scoring-type change
+- `PlayerRow` (built here, reused by every later phase) shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null — one tag, not a card
+
+**FR1.5 — Data freshness controls** (Config screen)
+
+- Display "Rankings data generated: [date]" from the `refresh-data` snapshot's `generatedAt` field
+- Display "Player status synced: [date]" from `sleeperPlayerCache.fetchedAt`, with a "Refresh now" button that force-refetches Sleeper regardless of the 24h cache TTL
+
+**FR1.6 — FFC attribution** — a small credit line ("ADP data via Fantasy Football Calculator", linked) in the app footer/about area. Required by FFC's free-use terms.
+
+## Phase 2 — Live Draft Copilot
+
+- **FR2.1** Manual pick tracking: search-and-mark any player as drafted by anyone (via `PlayerBoard`'s `onSelect`), works with any real-world draft platform. Marking appends a `DraftPick` to `DraftState.picks`.
+- **FR2.2** Undo: a visible "undo last pick" action pops the most recent `DraftPick`.
+- **FR2.3** Two-column layout: `PlayerBoard` (available players, shrinks as picks are made) on the left; `RosterPanel` + `RecommendationPanel` stacked in a right sidebar. Inherits `PlayerRow`'s injury badge from FR1.4 automatically since it's the same shared component.
+- **FR2.4** Recommendations: "best value available" and "best value at a position you still need" (using Phase 1's roster construction) — this valuation function is the single implementation Phase 3's AI opponents also call (see FR3.1), not a parallel one.
+- **FR2.5** Persistence: `liveDraftState` auto-saves to `localStorage` on every change, restores on reload. `DraftConfig`'s team count/pick slot lock as soon as `picks` is non-empty.
+
+## Phase 3 — Mock Draft Simulator
+
+- **FR3.1** AI opponents select using the **same** best-value/best-at-need function `RecommendationPanel` uses (FR2.4), with randomness injected on top of the ranking rather than a separate ADP-only model. No timer, self-paced.
+- **FR3.2** Pick-log layout with three states — setup (reuses shared `DraftConfig`), in-progress (opponent picks append to a scrolling log; on your turn the log pauses and `PlayerBoard` appears inline for you to pick from), finished (log freezes, replaced by a full-roster + round-by-round summary built directly from the ordered `picks` array).
+- **FR3.3** Full snake draft loop, using `mockDraftState` (separate from `liveDraftState`), reusing Phase 1/2's ranking + roster-need logic (`RosterPanel`, `RecommendationPanel` reused unchanged). Draft ends when `picks.length === teamCount × sum(rosterSlots)`.
+
+## Data model (shared across phases)
+
+```
+DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,DST,K,BENCH} }
+Player { id, name, team, position, byeWeek, injuryStatus, adpRank, pointsPerGame, vorp, valueScore, tier }
+DraftPick { pickNumber, teamSlot, playerId }
+DraftState { pickSlot, picks: DraftPick[], currentPick: number }
+```
+
+- `DraftConfig.pickSlot` is your **real** draft position — set once in Config, used by Live Draft's snake-order math ("which picks are mine").
+- `DraftState.pickSlot` (present on both `liveDraftState` and `mockDraftState`) is what the snake-order math actually reads at runtime. Live Draft initializes it from `DraftConfig.pickSlot` and keeps it in sync. Mock Draft initializes it from `DraftConfig.pickSlot` too, **but each new mock run lets you override it** without writing back to `DraftConfig`.
+- `picks` is an **ordered array**, not a map — order is required for the round-by-round summary and is what makes undo trivial (pop the last entry). "Your roster" and "which team drafted whom" are both derived views over `picks`, not separately tracked state.
+- Live Draft and Mock Draft are two **independent** `DraftState` instances with separate `localStorage` keys (`liveDraftState`, `mockDraftState`).
+- `DraftConfig.teamCount` and `DraftConfig.pickSlot` are **locked while `liveDraftState` has picks**. `scoringType` stays editable anytime. Mock Draft has no such lock.
+
+## Proposed structure
+
+```
+fantasy-vibe/
+  .agent/
+    instructions.md
+    escalation-levels.md
+    commands.md
+    memory/
+  scripts/
+    refresh-data.ts          # fetch -> crosswalk join -> aggregate -> filter -> write; logs match/unmatch counts
+  src/
+    data/
+      id-overrides.json       # hand-maintained fixes for FFC name-matching misses (committed, not generated)
+      *.json                  # generated by refresh-data (players, adp, schedules), gitignored
+    lib/
+      utils.ts                # shadcn cn()
+      sleeper.ts
+      scoring.ts               # points-per-game under Standard/Half/PPR from aggregated stats
+      rankings.ts              # VORP + ADP blend, tier gap-detection
+      draftState.ts            # ordered picks[], derived roster/turn views, undo, localStorage (Phase 2)
+      simulator.ts             # Phase 3 -- calls rankings.ts's recommendation fn + injected randomness, no separate valuation logic
+    components/
+      ui/                     # shadcn primitives (done -- Phase 0)
+      shell/AppShell.tsx      # persistent sidebar (done -- Phase 0)
+      library/LibraryView.tsx # component gallery, dev-only route (done -- Phase 0)
+      draft/
+        DraftConfigForm.tsx
+        PlayerBoard.tsx        # tier-grouped board; reused by all 3 modes
+        PlayerRow.tsx
+        TierBadge.tsx
+        RosterPanel.tsx        # reused by Phase 2 + 3
+        RecommendationPanel.tsx # reused by Phase 2 + 3
+        CheatSheet.tsx
+        LiveDraftBoard.tsx     # Phase 2
+        MockDraftSimulator.tsx # Phase 3
+    pages/                    # route-level page components (done -- Phase 0, placeholders)
+    App.tsx
+  CLAUDE.md
+  DESIGN.md
+  PRD.md
+  IMPLEMENTATION_PLAN.md
+  components.json
+  package.json / vite.config.ts / tsconfig.json / .nvmrc / .gitignore
+```
+
+## Verification
+
+- Phase 0: `npm run dev` boots, `/components` route renders the gallery, `npx @google/design.md@0.4.0 lint DESIGN.md` passes, `gh repo view Patrick-M-Bourget/fantasy-vibe` confirms the remote exists. **Done** — verified via Playwright screenshot (no browser extension connected this session); dark theme, sidebar nav, and tier-badge ramp all confirmed rendering correctly after fixing the two Tailwind v4 gotchas in `.agent/memory/lessons.md`.
+- `npm run refresh-data` produces valid, non-empty JSON snapshots and prints a match/unmatch summary; spot-check one known player's crosswalk join and ADP/points by hand; unmatched count should be near-zero.
+- `npx tsc -b && npx eslint .` clean after each phase.
+- Unit tests before marking each phase done:
+  - `scoring.ts` — point calculations per format
+  - `rankings.ts` — VORP computation against a known fixture, tier gap-detection, and the rookie (no-stats) fallback path
+  - `draftState.ts` — pick tracking, undo, the `localStorage` round-trip, and separately the **snake-order math** — an off-by-one here is easy to introduce and would silently mis-attribute every even round
+- Manual dev-server pass per phase: 0. Load the app twice in a row → second load reads Sleeper data from `localStorage` (no second 14MB network fetch); click "Refresh now" → forces a refetch and updates the timestamp; inspect `sleeperPlayerCache` in devtools to confirm it holds the filtered subset, not the raw dump
+  1. Config form → cheat sheet tiers visibly differ between Standard and PPR; a known elite TE should out-rank a mediocre QB somewhere reasonable (VORP sanity check, not raw-points order)
+  2. Mark players drafted → recommendations update, respect roster need, injured players show their badge; undo removes the most recent pick correctly; refresh mid-session → state restores; attempt to edit team count mid-draft → blocked with an explanation
+  3. Full mock draft from a mid-slot position → completes with a sane final roster, bots don't ignore roster construction, round-by-round summary matches the pick log
