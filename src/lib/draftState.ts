@@ -13,7 +13,7 @@ export function createEmptyDraftState(pickSlot: number): DraftState {
   return { pickSlot, picks: [], currentPick: 1 };
 }
 
-function isDraftPick(value: unknown): value is DraftPick {
+export function isDraftPick(value: unknown): value is DraftPick {
   return (
     typeof value === "object" &&
     value !== null &&

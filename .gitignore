@@ -17,6 +17,9 @@ dist-ssr
 src/data/*.json
 !src/data/id-overrides.json
 
+# Claude Code worktrees (created by the isolation:"worktree" agent option)
+.claude/worktrees
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
