@@ -90,10 +90,23 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
         </header>
-        <main className="flex-1 overflow-auto p-6">
-          {/* Keyed by route so navigating away from a broken page clears the
-              error rather than a stale boundary state following you around. */}
-          <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>
+        <main className="flex-1 overflow-auto">
+          {/*
+           * Padding lives on this inner div, not on `main` itself. `main` is
+           * the actual scrolling element, and a sticky descendant's `top: 0`
+           * is computed against ITS OWN padding edge -- if `main` carried the
+           * padding, every sticky header in the app would stick 24px below
+           * the true scrollport top, leaving a gap the scrolled-past content
+           * remains visible through (it's inside the scrollport, just not
+           * covered by the sticky element). Zero padding on `main` means
+           * zero gap, full stop -- this fixes it for every current and
+           * future sticky element, not just the player board.
+           */}
+          <div className="p-6">
+            {/* Keyed by route so navigating away from a broken page clears the
+                error rather than a stale boundary state following you around. */}
+            <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>
+          </div>
         </main>
       </SidebarInset>
     </SidebarProvider>

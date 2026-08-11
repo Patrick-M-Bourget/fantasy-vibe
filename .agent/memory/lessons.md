@@ -180,6 +180,44 @@ sidebar + internally-scrolling main content area, which means something in
 the ancestor chain must have a _bounded_ (not min-) height; `h-svh` here is
 that anchor for the whole layout.
 
+## 2026-08-11 — A scroll container's own padding leaves a gap above `sticky top-0`
+
+Wrapped `PlayerBoard`'s search input + position tabs + column header in one
+`sticky top-0` container (fixing a different bug -- two independently-sticky
+siblings overlapping). Reported by the user with a screenshot: a sliver of
+whatever tier row had scrolled past was still visible in a gap above the
+sticky bar, on every page that renders it.
+
+**Why:** `AppShell.tsx`'s `main` (`overflow-auto p-6`) is the actual
+scrolling element, and a sticky descendant's `top: 0` is resolved against
+_that ancestor's own padding edge_, not the viewport or the sticky element's
+immediate parent. With padding on `main` itself, `top: 0` means "stick 24px
+below the true scrollport top" -- and that 24px band is still inside the
+scrollport (padding doesn't clip), so scrolled-past content remains visible
+there, uncovered by the sticky element sitting below it. This has nothing to
+do with what's directly above the sticky element in the DOM (a heading on
+Cheat Sheet, a filter row on Live Draft) -- it's the same fixed-size gap on
+every page, because it comes from the scroll container, not page content.
+
+**Fix:** move the padding off `main` onto a plain (non-scrolling,
+non-sticky) `<div className="p-6">` wrapping `{children}` inside it, so
+`main`'s own padding edge is zero. `top: 0` then means the true top of the
+scrollport, no gap, no dead zone -- fixed once, structurally, for every
+sticky element in the app rather than per-component. A tempting alternative
+(negative-margin the sticky element up into the ancestor's padding) only
+works when that element is flush against the padded edge with nothing else
+above it in flow, which isn't true on either page that uses `PlayerBoard` --
+would have needed to special-case per usage instead of fixing it once.
+
+**How to apply:** any time a `sticky top-0` (or `bottom-0`) element lives
+inside an `overflow-auto`/`overflow-scroll` ancestor, check whether padding
+is on the scrolling element itself, not just on some intermediate wrapper --
+if it is, that's where the offset is coming from, and the fix belongs on the
+scroll container, not on the sticky element or its immediate parent. This
+will matter again for Phase 3's Mock Draft board (same `PlayerBoard`) and
+any new sticky UI added later; it's already fixed at the `AppShell` level so
+nothing new should need to think about it.
+
 ## 2026-08-11 — "did this prop change since last render" breaks across a remount
 
 `useLiveDraftState` synced `DraftState.pickSlot` to `DraftConfig.pickSlot`
