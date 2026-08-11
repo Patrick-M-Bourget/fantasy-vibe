@@ -3,11 +3,45 @@ import type { Player } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
+ * Shared column template for the header and every row -- CSS grid, not flex.
+ * Flex + a conditionally-rendered trailing badge (the injury tag) meant each
+ * row's "available space" calculation depended on whether that badge existed,
+ * so team/bye visibly drifted left/right row to row instead of forming real
+ * columns. Grid tracks are sized independent of sibling content, so this is
+ * the one definition both PlayerRowHeader and PlayerRow apply identically.
+ */
+const ROW_GRID_COLUMNS =
+  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_minmax(5.5rem,auto)] items-center gap-3";
+
+/**
+ * Column legend -- rendered once by PlayerBoard, above the tier sections, not
+ * per-row. Sticky so it stays visible while scrolling a long board.
+ */
+export function PlayerRowHeader() {
+  return (
+    <div
+      className={cn(
+        ROW_GRID_COLUMNS,
+        "sticky top-0 z-10 border-b bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
+      )}
+    >
+      <span>POS</span>
+      <span>PLAYER</span>
+      <span>TEAM</span>
+      <span>BYE</span>
+      <span>STATUS</span>
+    </div>
+  );
+}
+
+/**
  * One player row -- built here in Phase 1 (FR1.4), reused unchanged by every
  * later phase (Live Draft's board, Mock Draft's your-turn board). Shows a
  * bare injury-status badge whenever `injuryStatus` is non-null -- one tag,
  * not a rich card (see PRD.md's Non-goals: the badge is a data-integrity
- * safeguard, not the start of the deferred rich-card backlog item).
+ * safeguard, not the start of the deferred rich-card backlog item). The
+ * STATUS column always exists (empty when healthy), same grid template as
+ * `PlayerRowHeader`, so it never affects earlier columns' positions.
  *
  * No per-row tier badge -- tier is signaled by PlayerBoard's section
  * grouping/header, per PRD.md's UI layout ("the tier boundary itself is the
@@ -36,20 +70,23 @@ export function PlayerRow({
           : undefined
       }
       className={cn(
-        "flex items-center gap-3 rounded-base px-3 py-2 text-body-sm leading-body-sm",
+        ROW_GRID_COLUMNS,
+        "rounded-base px-3 py-2 text-body-sm leading-body-sm",
         clickable && "cursor-pointer hover:bg-accent",
       )}
     >
-      <span className="w-8 shrink-0 text-muted-foreground">{player.position}</span>
-      <span className="min-w-0 flex-1 truncate font-body-sm">{player.name}</span>
-      <span className="w-10 shrink-0 text-muted-foreground">{player.team}</span>
-      <span className="w-16 shrink-0 text-muted-foreground">
+      <span className="text-muted-foreground">{player.position}</span>
+      <span className="min-w-0 truncate font-body-sm">{player.name}</span>
+      <span className="text-muted-foreground">{player.team}</span>
+      <span className="text-muted-foreground">
         {player.byeWeek !== null ? `Bye ${player.byeWeek}` : "--"}
       </span>
-      {player.injuryStatus && (
-        <Badge variant="destructive" className="shrink-0">
+      {player.injuryStatus ? (
+        <Badge variant="destructive" className="w-fit">
           {player.injuryStatus}
         </Badge>
+      ) : (
+        <span />
       )}
     </div>
   );

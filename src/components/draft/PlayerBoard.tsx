@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TierBadge } from "@/components/draft/TierBadge";
-import { PlayerRow } from "@/components/draft/PlayerRow";
+import { PlayerRow, PlayerRowHeader } from "@/components/draft/PlayerRow";
 import type { Player, Position } from "@/lib/types";
 
 const POSITION_FILTERS: readonly (Position | "ALL")[] = ["ALL", "QB", "RB", "WR", "TE", "DST", "K"];
@@ -64,22 +64,25 @@ export function PlayerBoard({
       {tierGroups.length === 0 ? (
         <p className="text-body-sm leading-body-sm text-muted-foreground">No players to show.</p>
       ) : (
-        <div className="space-y-6">
-          {tierGroups.map(({ tier, players: tierPlayers }) => (
-            <section key={tier} className="space-y-1">
-              <div className="flex items-center gap-2 border-b pb-1.5">
-                <TierBadge tier={tier} />
-                <span className="text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
-                  {tierPlayers.length} player{tierPlayers.length === 1 ? "" : "s"}
-                </span>
-              </div>
-              <div>
-                {tierPlayers.map((player) => (
-                  <PlayerRow key={player.id} player={player} onSelect={onSelect} />
-                ))}
-              </div>
-            </section>
-          ))}
+        <div>
+          <PlayerRowHeader />
+          <div className="space-y-6 pt-2">
+            {tierGroups.map(({ tier, players: tierPlayers }) => (
+              <section key={tier} className="space-y-1">
+                <div className="flex items-center gap-2 border-b pb-1.5">
+                  <TierBadge tier={tier} />
+                  <span className="text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
+                    {tierPlayers.length} player{tierPlayers.length === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div>
+                  {tierPlayers.map((player) => (
+                    <PlayerRow key={player.id} player={player} onSelect={onSelect} />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
         </div>
       )}
     </div>

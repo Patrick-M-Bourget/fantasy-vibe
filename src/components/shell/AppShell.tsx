@@ -27,7 +27,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
 
   return (
-    <SidebarProvider>
+    // shadcn's SidebarProvider defaults to `min-h-svh` (grows taller than the
+    // viewport, letting the whole page scroll) -- overridden to a fixed
+    // `h-svh` here so `main`'s own `overflow-auto` below is the element that
+    // actually scrolls, not the document. Without this, `main`'s height was
+    // unbounded, so it never engaged as a scroll container at all: the sticky
+    // player-board header (PlayerRow.tsx) silently never stuck to anything,
+    // and the sidebar would have scrolled away with the page on a long board.
+    <SidebarProvider className="h-svh">
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <span className="px-2 text-headline-md leading-headline-md font-headline-md group-data-[collapsible=icon]:hidden">

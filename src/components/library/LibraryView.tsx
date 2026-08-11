@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { DraftConfigForm } from "@/components/draft/DraftConfigForm";
 import { TierBadge } from "@/components/draft/TierBadge";
-import { PlayerRow } from "@/components/draft/PlayerRow";
+import { PlayerRow, PlayerRowHeader } from "@/components/draft/PlayerRow";
 import { PlayerBoard } from "@/components/draft/PlayerBoard";
 import { RosterPanel } from "@/components/draft/RosterPanel";
 import { RecommendationPanel } from "@/components/draft/RecommendationPanel";
@@ -190,10 +190,12 @@ export function LibraryView() {
         ))}
       </GallerySection>
 
-      <GallerySection title="PlayerRow">
+      <GallerySection title="PlayerRow (with PlayerRowHeader -- shared grid template keeps columns aligned regardless of whether a row has a STATUS badge)">
         <div className="w-full">
-          <PlayerRow player={GALLERY_PLAYERS[0]} />
-          <PlayerRow player={GALLERY_PLAYERS[3]} />
+          <PlayerRowHeader />
+          {GALLERY_PLAYERS.map((player) => (
+            <PlayerRow key={player.id} player={player} />
+          ))}
         </div>
       </GallerySection>
 
