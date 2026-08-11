@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { PlayerBoard } from "@/components/draft/PlayerBoard";
 import { RosterPanel } from "@/components/draft/RosterPanel";
-import { RecommendationPanel } from "@/components/draft/RecommendationPanel";
+import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDraftConfig } from "@/lib/draftConfig";
-import { pickNumberToTeamSlot, useLiveDraftState } from "@/lib/draftState";
+import { pickNumberToRound, pickNumberToTeamSlot, useLiveDraftState } from "@/lib/draftState";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
 import type { Player, SleeperPlayerStatus, StaticPlayerRecord } from "@/lib/types";
@@ -54,6 +54,7 @@ export function LiveDraftBoard() {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
   const { state, markDrafted, undo, reset, yourTeamSlot, yourRoster } = useLiveDraftState(config);
   const onTheClock = pickNumberToTeamSlot(state.currentPick, config.teamCount);
+  const currentRound = pickNumberToRound(state.currentPick, config.teamCount);
 
   // Which team slot the next marked-drafted player is attributed to -- FR2.1
   // is "mark any player as drafted by anyone," so this is a plain select,
@@ -102,6 +103,15 @@ export function LiveDraftBoard() {
     markDrafted(player.id, pickingTeamSlot);
   };
 
+  // Computed once here (not inside RecommendationPanel) so the exact same
+  // object drives both the "Recommended" panel's two lines and PlayerBoard's
+  // row-highlighting -- one call to the FR2.4 valuation function, not two
+  // independently-run calls that could theoretically drift.
+  const recommendations = useMemo(
+    () => getRecommendations(rankedPlayers, draftedIds, yourRoster, config),
+    [rankedPlayers, draftedIds, yourRoster, config],
+  );
+
   if (staticPlayers.length === 0) {
     return (
       <p className="text-body-sm leading-body-sm text-muted-foreground">
@@ -134,7 +144,7 @@ export function LiveDraftBoard() {
           </div>
 
           <p className="rounded-lg border bg-card px-3 py-1.5 text-body-sm leading-body-sm text-muted-foreground">
-            Pick {state.currentPick} -- on the clock: Team {onTheClock}
+            Round {currentRound}, Pick {state.currentPick} -- on the clock: Team {onTheClock}
             {onTheClock === yourTeamSlot ? " (you)" : ""}
           </p>
 
@@ -189,21 +199,39 @@ export function LiveDraftBoard() {
           </div>
         </div>
 
-        <PlayerBoard players={availablePlayers} onSelect={handleSelect} />
+        <PlayerBoard
+          players={availablePlayers}
+          onSelect={handleSelect}
+          recommendations={recommendations}
+        />
       </div>
 
-      <div className="space-y-6">
+      {/*
+       * Sticky, not just static -- the left column (PlayerBoard) is much
+       * taller than the viewport on a long board, so without this the
+       * roster/recommendations would scroll away entirely while scanning
+       * available players. Both panels are short and bounded (RosterPanel
+       * is one compact row per roster slot, ~8 rows max), so no max-height/
+       * overflow handling is needed -- they comfortably fit under a normal
+       * viewport on their own. top-0 is safe here for the same structural
+       * reason PlayerBoard's sticky bar is: main carries zero padding of
+       * its own (see AppShell.tsx), so there's no ancestor padding gap for
+       * scrolled content to show through above it. Deliberately NOT
+       * height-constrained to its own content (no align-self:start/h-fit):
+       * a sticky element can't stay pinned past the bottom of its own
+       * containing block, so this needs to stay stretched to the full grid
+       * row height (PlayerBoard's height, via the default align-items:
+       * stretch) to have "room" to stay pinned for the whole scroll --
+       * shrinking it to content height would make it unstick and scroll
+       * away after its own ~700px, long before the board does.
+       */}
+      <div className="sticky top-0 space-y-6">
         <RosterPanel
           players={rankedPlayers}
           draftedIds={yourRoster}
           rosterSlots={config.rosterSlots}
         />
-        <RecommendationPanel
-          players={rankedPlayers}
-          draftedIds={[...draftedIds]}
-          yourRosterIds={yourRoster}
-          config={config}
-        />
+        <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
       </div>
     </div>
   );

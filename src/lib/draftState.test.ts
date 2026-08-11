@@ -5,6 +5,7 @@ import {
   createEmptyDraftState,
   getLiveDraftState,
   hasLiveDraftPicks,
+  pickNumberToRound,
   pickNumberToTeamSlot,
   rosterIdsForTeamSlot,
   setLiveDraftState,
@@ -65,6 +66,23 @@ describe("pickNumberToTeamSlot", () => {
     expect(pickNumberToTeamSlot(14, 9)).toBe(5);
     expect(pickNumberToTeamSlot(18, 9)).toBe(1); // last pick of round 2
     expect(pickNumberToTeamSlot(19, 9)).toBe(1); // round 3, forward again
+  });
+});
+
+describe("pickNumberToRound", () => {
+  it("computes the 1-indexed round for an even team count", () => {
+    expect(pickNumberToRound(1, 12)).toBe(1);
+    expect(pickNumberToRound(12, 12)).toBe(1);
+    expect(pickNumberToRound(13, 12)).toBe(2);
+    expect(pickNumberToRound(24, 12)).toBe(2);
+    expect(pickNumberToRound(25, 12)).toBe(3);
+  });
+
+  it("computes the round for an odd team count (not evenly divisible into a real 16-round draft)", () => {
+    expect(pickNumberToRound(9, 9)).toBe(1);
+    expect(pickNumberToRound(10, 9)).toBe(2);
+    expect(pickNumberToRound(18, 9)).toBe(2);
+    expect(pickNumberToRound(19, 9)).toBe(3);
   });
 });
 

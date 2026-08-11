@@ -17,7 +17,7 @@ import { TierBadge } from "@/components/draft/TierBadge";
 import { PlayerRow, PlayerRowHeader } from "@/components/draft/PlayerRow";
 import { PlayerBoard } from "@/components/draft/PlayerBoard";
 import { RosterPanel } from "@/components/draft/RosterPanel";
-import { RecommendationPanel } from "@/components/draft/RecommendationPanel";
+import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import { DEFAULT_ROSTER_SLOTS, type DraftConfig, type Player } from "@/lib/types";
 
 const GALLERY_CONFIG: DraftConfig = {
@@ -196,7 +196,7 @@ export function LibraryView() {
 
       <GallerySection title="PlayerRow (with PlayerRowHeader -- shared grid template keeps columns aligned regardless of whether a row has a STATUS badge)">
         <div className="w-full">
-          <PlayerRowHeader />
+          <PlayerRowHeader sortColumn="PPG" sortDirection="desc" onSort={() => {}} />
           {GALLERY_PLAYERS.map((player) => (
             <PlayerRow key={player.id} player={player} />
           ))}
@@ -222,10 +222,7 @@ export function LibraryView() {
       <GallerySection title="RecommendationPanel (FR2.4, getRecommendations also called directly by Phase 3's bots)">
         <div className="w-64">
           <RecommendationPanel
-            players={GALLERY_PLAYERS}
-            draftedIds={["g2"]}
-            yourRosterIds={["g2"]}
-            config={GALLERY_CONFIG}
+            recommendations={getRecommendations(GALLERY_PLAYERS, ["g2"], ["g2"], GALLERY_CONFIG)}
           />
         </div>
       </GallerySection>

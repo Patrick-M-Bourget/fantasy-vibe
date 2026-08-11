@@ -3,7 +3,19 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TierBadge } from "@/components/draft/TierBadge";
 import { PlayerRow, PlayerRowHeader } from "@/components/draft/PlayerRow";
+import type { SortColumn, SortDirection } from "@/components/draft/PlayerRow";
+import type { Recommendations } from "@/components/draft/RecommendationPanel";
 import type { Player, Position } from "@/lib/types";
+
+/** Default direction for a freshly-clicked column -- "best/earliest first" for numeric columns, A-Z for text ones. */
+const DEFAULT_SORT_DIRECTION: Record<SortColumn, SortDirection> = {
+  POS: "asc",
+  PLAYER: "asc",
+  PPG: "desc",
+  ADP: "asc",
+  TEAM: "asc",
+  BYE: "asc",
+};
 
 const POSITION_FILTERS: readonly (Position | "ALL")[] = ["ALL", "QB", "RB", "WR", "TE", "DST", "K"];
 
@@ -25,6 +37,65 @@ export function filterPlayers(
       (positionFilter === "ALL" || p.position === positionFilter) &&
       (query === "" || p.name.toLowerCase().includes(query)),
   );
+}
+
+/**
+ * Pure, exported for direct unit testing. Collapses `getRecommendations`'s
+ * output into the single label a row shows, handling the case where one
+ * player is both recommendations at once (rather than showing two
+ * overlapping badges) -- Live Draft only, `recommendations` is undefined on
+ * the stateless Cheat Sheet.
+ */
+export function highlightLabelFor(
+  playerId: string,
+  recommendations: Recommendations | undefined,
+): string | null {
+  if (!recommendations) return null;
+  const isBestValue = recommendations.bestValue?.id === playerId;
+  const isBestAtNeed = recommendations.bestAtNeed?.id === playerId;
+  if (isBestValue && isBestAtNeed) return "Best value & need";
+  if (isBestValue) return "Best value";
+  if (isBestAtNeed) return "Best at need";
+  return null;
+}
+
+/** Nulls ("--" in the table) always sort last, regardless of asc/desc -- an unknown value is never "the best" or "the worst," just absent. */
+function compareNullableNumber(a: number | null, b: number | null, sign: number): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return sign * (a - b);
+}
+
+/**
+ * Pure, exported for direct unit testing. Sorts a list of players by one
+ * column -- PlayerBoard applies this WITHIN each tier group (see the
+ * sortedTierGroups memo below), not to the flat pre-tier list, so tier
+ * sections stay the primary "how good is this player" signal and a column
+ * sort only reorders players inside each tier.
+ */
+export function sortPlayers(
+  players: Player[],
+  column: SortColumn,
+  direction: SortDirection,
+): Player[] {
+  const sign = direction === "asc" ? 1 : -1;
+  return [...players].sort((a, b) => {
+    switch (column) {
+      case "POS":
+        return sign * a.position.localeCompare(b.position);
+      case "PLAYER":
+        return sign * a.name.localeCompare(b.name);
+      case "TEAM":
+        return sign * a.team.localeCompare(b.team);
+      case "PPG":
+        return compareNullableNumber(a.pointsPerGame, b.pointsPerGame, sign);
+      case "ADP":
+        return compareNullableNumber(a.adpValue, b.adpValue, sign);
+      case "BYE":
+        return compareNullableNumber(a.byeWeek, b.byeWeek, sign);
+    }
+  });
 }
 
 function groupByTier(players: Player[]): { tier: number; players: Player[] }[] {
@@ -55,13 +126,27 @@ function groupByTier(players: Player[]): { tier: number; players: Player[] }[] {
 export function PlayerBoard({
   players,
   onSelect,
+  recommendations,
 }: {
   players: Player[];
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
   onSelect?: (player: Player) => void;
+  /** Live Draft only -- highlights the best-value/best-at-need rows. Undefined on the stateless Cheat Sheet. */
+  recommendations?: Recommendations;
 }) {
   const [positionFilter, setPositionFilter] = useState<Position | "ALL">("ALL");
   const [nameQuery, setNameQuery] = useState("");
+  const [sortColumn, setSortColumn] = useState<SortColumn>("PPG");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+
+  const handleSort = (column: SortColumn) => {
+    if (column === sortColumn) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortColumn(column);
+      setSortDirection(DEFAULT_SORT_DIRECTION[column]);
+    }
+  };
 
   const filtered = useMemo(
     () => filterPlayers(players, positionFilter, nameQuery),
@@ -69,6 +154,17 @@ export function PlayerBoard({
   );
 
   const tierGroups = useMemo(() => groupByTier(filtered), [filtered]);
+
+  // Sort applies WITHIN each tier -- tier order/membership (from rankings.ts)
+  // never changes, a column sort just reorders players inside each section.
+  const sortedTierGroups = useMemo(
+    () =>
+      tierGroups.map((group) => ({
+        ...group,
+        players: sortPlayers(group.players, sortColumn, sortDirection),
+      })),
+    [tierGroups, sortColumn, sortDirection],
+  );
 
   return (
     <div className="space-y-4">
@@ -99,10 +195,16 @@ export function PlayerBoard({
             ))}
           </TabsList>
         </Tabs>
-        {tierGroups.length > 0 && <PlayerRowHeader />}
+        {tierGroups.length > 0 && (
+          <PlayerRowHeader
+            sortColumn={sortColumn}
+            sortDirection={sortDirection}
+            onSort={handleSort}
+          />
+        )}
       </div>
 
-      {tierGroups.length === 0 ? (
+      {sortedTierGroups.length === 0 ? (
         <p className="text-body-sm leading-body-sm text-muted-foreground">
           {nameQuery.trim() !== ""
             ? `No players match "${nameQuery.trim()}".`
@@ -110,7 +212,7 @@ export function PlayerBoard({
         </p>
       ) : (
         <div className="space-y-6 pt-2">
-          {tierGroups.map(({ tier, players: tierPlayers }) => (
+          {sortedTierGroups.map(({ tier, players: tierPlayers }) => (
             <section key={tier} className="space-y-1">
               <div className="flex items-center gap-2 border-b pb-1.5">
                 <TierBadge tier={tier} />
@@ -120,7 +222,12 @@ export function PlayerBoard({
               </div>
               <div>
                 {tierPlayers.map((player) => (
-                  <PlayerRow key={player.id} player={player} onSelect={onSelect} />
+                  <PlayerRow
+                    key={player.id}
+                    player={player}
+                    onSelect={onSelect}
+                    highlightLabel={highlightLabelFor(player.id, recommendations)}
+                  />
                 ))}
               </div>
             </section>

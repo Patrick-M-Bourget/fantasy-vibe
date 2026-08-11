@@ -97,6 +97,59 @@ blur(12px)` applied globally in `index.css` via `data-slot` targeting (`card`,
   shifts row width. No scale/shadow on rows -- at real draft-board density (dozens to
   hundreds of rows) that would be noise, not feedback.
 
+## Phase 2.6 — Live Draft feedback pass — done
+
+A batch of real-usage feedback from running an actual draft with the tool, all
+scoped to Live Draft (and, once built, Mock Draft -- everything here lives in the
+shared `PlayerBoard`/`RecommendationPanel`, not a Live-Draft-only fork). The Cheat
+Sheet's tier ordering/valueScore are untouched by any of this.
+
+- **Sortable columns (`PlayerBoard`/`PlayerRow`):** POS/PLAYER/PPG/ADP/TEAM/BYE are
+  clickable headers (STATUS has no natural order, so it's excluded); clicking toggles
+  asc/desc, clicking a different column switches to it at that column's own sensible
+  default direction (numeric "best first," text A-Z). Sorting applies **within each
+  tier section**, not as a flat list -- tier membership/order from `rankings.ts` stays
+  the primary signal; a column sort only reorders players inside each tier. Default:
+  PPG descending. Nulls (`"--"`) always sort last regardless of direction. Pure
+  `sortPlayers` comparator, unit-tested (`PlayerBoard.test.ts`).
+- **Sticky roster/recommendations (`LiveDraftBoard`):** the right-column sidebar
+  (`RosterPanel` + `RecommendationPanel`) is `sticky top-0`, so it stays visible while
+  scrolling a long player board instead of scrolling away with it. Deliberately kept
+  at the default (stretched) grid-item height rather than sized to its own content --
+  a sticky element can't stay pinned past the bottom of its own containing block, so
+  shrinking it to content height would make it detach and scroll away after its own
+  ~700px, long before the board does.
+- **Pick straight from "Recommended" (`RecommendationPanel`):** each of the two lines
+  (best value / best at need) now has its own "Pick" button, wired to the same
+  `onSelect` callback `PlayerBoard` already uses -- no need to find the player in the
+  table first. `RecommendationPanel` now takes a pre-computed `Recommendations`
+  object (from `getRecommendations`) rather than computing it internally, so Live
+  Draft calls that function exactly once and reuses the result for both this panel
+  and the table row-highlighting below.
+- **Round counter:** the "Pick X -- on the clock: Team Y" chip now leads with
+  "Round Z" (`pickNumberToRound`, pure, unit-tested in `draftState.test.ts`).
+- **Best-at-need position priority (`RecommendationPanel`):** DST/K never get a real
+  VORP (no scoring formula or stat inputs for either exist yet -- `rankings.ts` falls
+  back to 100% ADP z-score for them), which isn't discounted for position the way
+  VORP discounts skill positions against a replacement baseline. That let a
+  decent-ADP DST/K outrank a genuinely-needed skill player in `bestAtNeed`, even on
+  pick 1 -- exactly the "DST recommended too early" / "kickers come first" feedback.
+  Fixed at the recommendation layer, not by touching `rankings.ts`'s valueScore/tiers
+  (deliberately -- see the option below): `bestAtNeed` now only considers DST/K once
+  every skill-position starting slot (QB/RB/WR/TE/FLEX) is filled, never based on raw
+  valueScore alone. Unit-tested in `RecommendationPanel.test.ts`. A fuller fix -- real
+  DST/K stat inputs + scoring formulas in the data pipeline, so they get a genuine
+  points-based VORP -- was considered and deferred as a bigger data-layer lift than
+  this feedback pass called for; this heuristic matches how real drafters behave
+  (K/DST are last-round fills regardless of raw value) at a fraction of the cost.
+- **Highlight best-value/best-at-need rows (`PlayerBoard`/`PlayerRow`):** the same
+  `Recommendations` object drives a persistent (not hover-only) highlight on the
+  matching row(s) in the table -- amber left border + background tint + a small
+  inline badge next to the player's name ("Best value" / "Best at need" / "Best
+  value & need" when the same player is both). Pure `highlightLabelFor`, unit-tested.
+  Live Draft only -- `recommendations` is an optional prop, undefined (no highlight)
+  on the stateless Cheat Sheet.
+
 ## Phase 3 — Mock Draft Simulator
 
 - **FR3.1** AI opponents select using the **same** best-value/best-at-need function `RecommendationPanel` uses (FR2.4), with randomness injected on top of the ranking rather than a separate ADP-only model. No timer, self-paced.

@@ -1,6 +1,20 @@
+import { ChevronDown, ChevronsUpDown, ChevronUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { Player } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** The subset of columns a user can sort by -- STATUS has no natural order, so it's excluded. */
+export type SortColumn = "POS" | "PLAYER" | "PPG" | "ADP" | "TEAM" | "BYE";
+export type SortDirection = "asc" | "desc";
+
+const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
+  { key: "POS", label: "POS" },
+  { key: "PLAYER", label: "PLAYER" },
+  { key: "PPG", label: "PPG" },
+  { key: "ADP", label: "ADP" },
+  { key: "TEAM", label: "TEAM" },
+  { key: "BYE", label: "BYE" },
+];
 
 /**
  * Shared column template for the header and every row -- CSS grid, not flex.
@@ -28,14 +42,56 @@ function formatDecimal(value: number | null): string {
   return value !== null ? value.toFixed(1) : "--";
 }
 
+function SortableColumnHeader({
+  column,
+  label,
+  sortColumn,
+  sortDirection,
+  onSort,
+}: {
+  column: SortColumn;
+  label: string;
+  sortColumn: SortColumn;
+  sortDirection: SortDirection;
+  onSort: (column: SortColumn) => void;
+}) {
+  const active = column === sortColumn;
+  const Icon = !active ? ChevronsUpDown : sortDirection === "asc" ? ChevronUp : ChevronDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(column)}
+      className={cn(
+        "flex items-center gap-0.5 transition-colors hover:text-foreground",
+        active && "text-foreground",
+      )}
+    >
+      {label}
+      <Icon className={cn("size-3", !active && "text-muted-foreground/50")} />
+    </button>
+  );
+}
+
 /**
  * Column legend -- rendered once by PlayerBoard, above the tier sections, not
  * per-row. Not sticky itself: PlayerBoard wraps this together with the
  * position filter in one shared `sticky top-0` container so both scroll as a
  * single unit -- two independent `sticky top-0` elements stacked in normal
  * flow would both pin to the same offset and overlap instead of stacking.
+ *
+ * Every column but STATUS is a sort button -- PlayerBoard owns the actual
+ * sort state/comparator and passes it down, so this stays a pure display +
+ * click-forwarding component.
  */
-export function PlayerRowHeader() {
+export function PlayerRowHeader({
+  sortColumn,
+  sortDirection,
+  onSort,
+}: {
+  sortColumn: SortColumn;
+  sortDirection: SortDirection;
+  onSort: (column: SortColumn) => void;
+}) {
   return (
     <div
       className={cn(
@@ -47,12 +103,16 @@ export function PlayerRowHeader() {
         "border-b border-l-2 border-l-transparent bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
       )}
     >
-      <span>POS</span>
-      <span>PLAYER</span>
-      <span>PPG</span>
-      <span>ADP</span>
-      <span>TEAM</span>
-      <span>BYE</span>
+      {SORTABLE_COLUMNS.map(({ key, label }) => (
+        <SortableColumnHeader
+          key={key}
+          column={key}
+          label={label}
+          sortColumn={sortColumn}
+          sortDirection={sortDirection}
+          onSort={onSort}
+        />
+      ))}
       <span>STATUS</span>
     </div>
   );
@@ -81,10 +141,20 @@ export function PlayerRowHeader() {
 export function PlayerRow({
   player,
   onSelect,
+  highlightLabel = null,
 }: {
   player: Player;
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
   onSelect?: (player: Player) => void;
+  /**
+   * "Best value" / "Best at need" / "Best value & need" -- Live Draft only
+   * (PlayerBoard computes this from `getRecommendations`'s output; Cheat
+   * Sheet has no pick/roster context for it to mean anything, so it stays
+   * null there). Persistent, not a hover state -- distinct from the
+   * existing hover border so a recommended row still reads as recommended
+   * whether or not the cursor happens to be over it.
+   */
+  highlightLabel?: string | null;
 }) {
   const clickable = onSelect !== undefined;
 
@@ -109,10 +179,18 @@ export function PlayerRow({
         // Motion section treats the grid as scanned, not admired.
         clickable &&
           "cursor-pointer transition-colors duration-150 ease-out hover:border-primary hover:bg-accent/70",
+        highlightLabel && "border-primary bg-primary/10",
       )}
     >
       <span className="text-muted-foreground">{player.position}</span>
-      <span className="min-w-0 truncate font-body-sm">{player.name}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate font-body-sm">{player.name}</span>
+        {highlightLabel && (
+          <Badge variant="outline" className="shrink-0 border-primary text-primary">
+            {highlightLabel}
+          </Badge>
+        )}
+      </span>
       <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
       <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
       <span className="text-muted-foreground">{player.team}</span>

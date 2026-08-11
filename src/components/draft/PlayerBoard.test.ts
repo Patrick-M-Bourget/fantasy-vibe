@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { filterPlayers } from "@/components/draft/PlayerBoard";
+import { filterPlayers, highlightLabelFor, sortPlayers } from "@/components/draft/PlayerBoard";
+import type { Recommendations } from "@/components/draft/RecommendationPanel";
 import type { Player } from "@/lib/types";
 
 function player(overrides: Partial<Player>): Player {
@@ -54,5 +55,96 @@ describe("filterPlayers", () => {
   it("returns an empty array when nothing matches", () => {
     expect(filterPlayers(roster, "ALL", "nobody-with-this-name")).toEqual([]);
     expect(filterPlayers(roster, "K", "")).toEqual([]);
+  });
+});
+
+describe("highlightLabelFor", () => {
+  const bestValue = roster[0];
+  const bestAtNeed = roster[1];
+  const recommendations: Recommendations = { bestValue, bestAtNeed };
+
+  it("returns null when recommendations is undefined (Cheat Sheet)", () => {
+    expect(highlightLabelFor(bestValue.id, undefined)).toBeNull();
+  });
+
+  it("labels the best-value player", () => {
+    expect(highlightLabelFor(bestValue.id, recommendations)).toBe("Best value");
+  });
+
+  it("labels the best-at-need player", () => {
+    expect(highlightLabelFor(bestAtNeed.id, recommendations)).toBe("Best at need");
+  });
+
+  it("combines both labels when the same player is both recommendations", () => {
+    const both: Recommendations = { bestValue, bestAtNeed: bestValue };
+    expect(highlightLabelFor(bestValue.id, both)).toBe("Best value & need");
+  });
+
+  it("returns null for a player that's neither recommendation", () => {
+    expect(highlightLabelFor(roster[2].id, recommendations)).toBeNull();
+  });
+
+  it("returns null when a recommendation is null (e.g. no open need)", () => {
+    const noNeed: Recommendations = { bestValue, bestAtNeed: null };
+    expect(highlightLabelFor(bestValue.id, noNeed)).toBe("Best value");
+    expect(highlightLabelFor(roster[2].id, noNeed)).toBeNull();
+  });
+});
+
+describe("sortPlayers", () => {
+  const withStats: Player[] = [
+    player({
+      id: "a",
+      name: "Zeke",
+      position: "RB",
+      team: "DAL",
+      pointsPerGame: 12,
+      adpValue: 8,
+      byeWeek: 10,
+    }),
+    player({
+      id: "b",
+      name: "Amari",
+      position: "WR",
+      team: "KC",
+      pointsPerGame: 18,
+      adpValue: 3,
+      byeWeek: 5,
+    }),
+    // No PPG/ADP/BYE -- a rookie/DST/K-shaped fallback row (rankings.ts's ADP-only case).
+    player({
+      id: "c",
+      name: "Mystery",
+      position: "QB",
+      team: "BUF",
+      pointsPerGame: null,
+      adpValue: null,
+      byeWeek: null,
+    }),
+  ];
+
+  it("sorts numeric columns (PPG) with the requested direction", () => {
+    expect(sortPlayers(withStats, "PPG", "desc").map((p) => p.id)).toEqual(["b", "a", "c"]);
+    expect(sortPlayers(withStats, "PPG", "asc").map((p) => p.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps nulls last regardless of direction -- an unknown value is never best or worst", () => {
+    // "c" has null PPG/ADP/BYE -- must land last in BOTH directions, not
+    // first in one of them the way a naive `sign * (a - b)` would put it.
+    expect(sortPlayers(withStats, "PPG", "desc").at(-1)?.id).toBe("c");
+    expect(sortPlayers(withStats, "PPG", "asc").at(-1)?.id).toBe("c");
+    expect(sortPlayers(withStats, "ADP", "asc").at(-1)?.id).toBe("c");
+    expect(sortPlayers(withStats, "BYE", "desc").at(-1)?.id).toBe("c");
+  });
+
+  it("sorts string columns (PLAYER/POS/TEAM) alphabetically", () => {
+    expect(sortPlayers(withStats, "PLAYER", "asc").map((p) => p.id)).toEqual(["b", "c", "a"]); // Amari, Mystery, Zeke
+    expect(sortPlayers(withStats, "TEAM", "asc").map((p) => p.id)).toEqual(["c", "a", "b"]); // BUF, DAL, KC
+  });
+
+  it("does not mutate the input array", () => {
+    const original = [...withStats];
+    sortPlayers(withStats, "PPG", "asc");
+    expect(withStats).toEqual(original);
   });
 });

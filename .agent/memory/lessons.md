@@ -255,3 +255,38 @@ the _current_ value of the thing it's watching cannot detect staleness
 that already existed before the component (re)mounted -- look for this
 whenever a sync bug only reproduces after a navigation/remount, not while
 staying on one page.
+
+## 2026-08-11 — A sticky element can't stay pinned past its own containing block's bottom
+
+Made `LiveDraftBoard`'s right sidebar (`RosterPanel` + `RecommendationPanel`)
+`sticky top-0` so it'd stay visible while scrolling a long player board.
+First instinct was to also size it to its own content (`h-fit` / an
+implicit `align-self: start` in the 2-col grid) so it wouldn't stretch to
+match the much-taller left column. That's exactly backwards.
+
+**Why:** a `position: sticky` element can only stay pinned for as long as
+its own normal-flow box -- its containing block -- hasn't fully scrolled
+past. Sizing the sidebar to its own short content (~700px) gives it a
+~700px containing block; once the user scrolls past that point, the
+sticky element has nowhere left to "stick" and just scrolls away normally
+with the rest of the row, even though the player board (its grid sibling)
+still has thousands of pixels left to go. It looks like it's stuck for a
+moment, then quietly stops being sticky partway down the page.
+
+**Fix:** leave the sidebar at the grid's default `align-items: stretch`,
+so its box is exactly as tall as the row (i.e., as tall as `PlayerBoard`).
+The short `RosterPanel`/`RecommendationPanel` content just sits at the top
+of that tall box in normal flow, and now there's "room" for `top: 0` to
+stay pinned for the entire scroll, detaching only right at the very
+bottom -- correct, and requires no manual height calculation.
+
+**How to apply:** whenever a sticky element seems to "stop working"
+partway down a page rather than never working at all, check what's
+sizing its container -- if something (an explicit height, `h-fit`,
+`align-self: start`) is shrinking the sticky element's own box to its
+content instead of letting it stretch to match a taller sibling/scroll
+region, that's almost always why. Sticky needs a tall containing block to
+have somewhere to stay pinned within, and any custom-shaped board
+(Phase 3's Mock Draft will have the same 2-column layout) will hit this
+the moment someone reaches for `h-fit` to "fix" a sticky sidebar that
+looks too tall.

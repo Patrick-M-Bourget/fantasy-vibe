@@ -86,6 +86,11 @@ export function pickNumberToTeamSlot(pickNumber: number, teamCount: number): num
   return roundReversed ? teamCount - positionInRound : positionInRound + 1;
 }
 
+/** Pure: 1-indexed round number for a given overall pick number. Picks 1..teamCount are round 1, etc. */
+export function pickNumberToRound(pickNumber: number, teamCount: number): number {
+  return Math.floor((pickNumber - 1) / teamCount) + 1;
+}
+
 /**
  * Pure: appends a `DraftPick` for the current `currentPick` number and
  * advances it. `picks` stays an ordered array (never a Map) so this and
