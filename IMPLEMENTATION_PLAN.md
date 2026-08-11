@@ -69,6 +69,33 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - **FR2.4** Recommendations: "best value available" and "best value at a position you still need" (using Phase 1's roster construction) — this valuation function is the single implementation Phase 3's AI opponents also call (see FR3.1), not a parallel one.
 - **FR2.5** Persistence: `liveDraftState` auto-saves to `localStorage` on every change, restores on reload. `DraftConfig`'s team count/pick slot lock as soon as `picks` is non-empty.
 
+## Phase 2.5 — UI/UX Polish — done
+
+A light global pass on chrome surfaces only -- no new components, no layout/spacing
+changes, and explicitly not the player data grid (scanned under time pressure during
+a live draft, where any of this would cost legibility rather than add polish). Full
+rationale lives in `DESIGN.md`'s Colors and Motion sections; this entry just tracks
+what shipped.
+
+- **Glassmorphism:** `card`, `popover`, and `sidebar` tokens now carry alpha (0.72 /
+  0.85 / 0.80 respectively) instead of a solid fill, paired with a `backdrop-filter:
+blur(12px)` applied globally in `index.css` via `data-slot` targeting (`card`,
+  `sidebar-inner`, `select-content`, `sheet-content`) -- not hand-edited into
+  `components/ui/*.tsx`. `tooltip` was evaluated and excluded: it uses an inverted
+  opaque `foreground` fill (a label, not a glass panel), so it was never a candidate.
+- **Typography:** no change -- single Geist typeface stays, per explicit decision.
+- **Motion:** documented as a two-speed system in `DESIGN.md` (150ms for row/badge/
+  button hover, 200ms for popovers/dropdowns/sidebar open-close), using
+  background/border escalation rather than shadows or `scale()` -- consistent with
+  the existing "shadows barely register on a near-black page" elevation philosophy.
+  Fixed one real gap this surfaced: `sidebar-menu-button` animated width/height/
+  padding but not color, so nav-item hover snapped instead of fading.
+- **Row hover (`PlayerRow`):** replaced the flat `hover:bg-accent` with a
+  `transition-colors` fade plus a subtle always-reserved left border cue
+  (`border-l-2 border-transparent` → `hover:border-primary`) so hovering never
+  shifts row width. No scale/shadow on rows -- at real draft-board density (dozens to
+  hundreds of rows) that would be noise, not feedback.
+
 ## Phase 3 — Mock Draft Simulator
 
 - **FR3.1** AI opponents select using the **same** best-value/best-at-need function `RecommendationPanel` uses (FR2.4), with randomness injected on top of the ranking rather than a separate ADP-only model. No timer, self-paced.

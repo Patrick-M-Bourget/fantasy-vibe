@@ -27,7 +27,11 @@ export function PlayerRowHeader() {
     <div
       className={cn(
         ROW_GRID_COLUMNS,
-        "sticky top-0 z-10 border-b bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
+        // border-l-2 border-transparent matches PlayerRow's always-reserved
+        // hover-cue border exactly -- otherwise the header's content starts
+        // 2px left of every row's, the same column-drift failure mode as
+        // the flex/conditional-badge bug this file already fixed once.
+        "sticky top-0 z-10 border-b border-l-2 border-l-transparent bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
       )}
     >
       <span>POS</span>
@@ -85,8 +89,13 @@ export function PlayerRow({
       }
       className={cn(
         ROW_GRID_COLUMNS,
-        "rounded-base px-3 py-2 text-body-sm leading-body-sm",
-        clickable && "cursor-pointer hover:bg-accent",
+        "rounded-base border-l-2 border-transparent px-3 py-2 text-body-sm leading-body-sm",
+        // Border is always rendered (transparent when idle) so it never
+        // shifts row width on hover -- same fixed-box-model reasoning as the
+        // grid template itself. Color only, no scale/shadow: DESIGN.md's
+        // Motion section treats the grid as scanned, not admired.
+        clickable &&
+          "cursor-pointer transition-colors duration-150 ease-out hover:border-primary hover:bg-accent/70",
       )}
     >
       <span className="text-muted-foreground">{player.position}</span>

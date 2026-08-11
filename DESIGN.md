@@ -8,9 +8,9 @@ omitted:
 colors:
   background: "#0d0d0d"
   foreground: "#ffffff"
-  card: "#1a1a19"
+  card: "rgba(26,26,25,0.72)"
   card-foreground: "#ffffff"
-  popover: "#1a1a19"
+  popover: "rgba(26,26,25,0.85)"
   popover-foreground: "#ffffff"
   primary: "#c98500"
   primary-foreground: "#0d0d0d"
@@ -30,7 +30,7 @@ colors:
   chart-3: "#199e70"
   chart-4: "#c98500"
   chart-5: "#d55181"
-  sidebar: "#0a0a0a"
+  sidebar: "rgba(10,10,10,0.80)"
   sidebar-foreground: "#c3c2b7"
   sidebar-primary: "#c98500"
   sidebar-primary-foreground: "#0d0d0d"
@@ -132,6 +132,22 @@ sequential ramp reserved for a single job each -- nothing doubles up.
   black. Page background sits slightly darker than cards, popovers, and the
   primary content surface, so raised surfaces read as raised without a shadow
   system -- shadows barely register on a near-black page anyway.
+- **Glass chrome (card / popover / sidebar):** These three surfaces carry
+  alpha instead of a solid fill, paired with a `backdrop-blur` (applied via
+  `index.css`, targeting each shadcn `data-slot`, not hand-edited into
+  `components/ui/*`) so raised chrome reads as translucent glass over
+  whatever sits behind it. Alpha is tuned per surface, not uniform: `card`
+  (0.72) is ambient background chrome and can afford to be the most
+  translucent; `sidebar` (0.80) is persistent and needs to stay legible at a
+  glance while navigating mid-draft; `popover` (0.85) is the least
+  translucent of the three because it overlays content the user is actively
+  reading (a `Select` dropdown opened over the player board) and legibility
+  there matters more than the glass effect. **Explicitly excluded:** the
+  player data grid (`PlayerRow`/`PlayerRowHeader`) and `tooltip` -- the grid
+  is the one surface scanned under real time pressure during a live draft,
+  where any translucency competes with reading real values, and tooltip uses
+  an inverted, opaque `foreground` fill (a small high-contrast label, not a
+  glass panel) so it was never a candidate in the first place.
 - **Primary (#c98500):** A warm amber reserved for actions -- buttons, the focus
   ring, the active sidebar item. Deliberately outside the cool-blue family used by
   tier badges below, so "this is clickable" and "this is ranked data" never look
@@ -163,6 +179,28 @@ A single base radius (10px) drives every rounded corner via a derived scale
 (`sm`/`md`/`lg`/`xl` at 0.6x/0.8x/1x/1.4x the base) so corners stay consistent
 without individually tuning each component. Soft enough to feel approachable,
 restrained enough not to compete with the data.
+
+## Motion
+
+Two speeds, both `ease-out`, and both scoped to chrome -- never the data grid:
+
+- **150ms** for the smallest interactions: row hover, badge/button hover.
+  Fast enough that it never feels like a delay between a cursor moving and
+  the UI responding.
+- **200ms** for anything that changes layout or visibility: popovers,
+  dropdowns, the sidebar. shadcn/Radix's own open/close animations already
+  run at this speed, so custom transitions match rather than compete.
+
+Elevation-on-hover uses the same tool as static elevation -- a lighter
+background/border/ring step, never a drop shadow (shadows barely register on
+this near-black page, per the Colors section above) and never `scale()`.
+Scale reads as playful/bouncy at low density; this app renders dozens to
+hundreds of list rows and buttons at once, where a scaled hover would be
+visual noise rather than feedback. The one deliberate exception in the
+opposite direction is the player data grid: rows get a `transition-colors`
+tint on hover and nothing else (no elevation, no border) -- during a live
+draft the grid is scanned, not admired, and it's the one place motion should
+be almost invisible.
 
 ## Components
 

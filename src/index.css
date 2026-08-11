@@ -14,9 +14,9 @@
 @theme {
   --color-background: #0d0d0d;
   --color-foreground: #ffffff;
-  --color-card: #1a1a19;
+  --color-card: #1a1a19b8;
   --color-card-foreground: #ffffff;
-  --color-popover: #1a1a19;
+  --color-popover: #1a1a19d9;
   --color-popover-foreground: #ffffff;
   --color-primary: #c98500;
   --color-primary-foreground: #0d0d0d;
@@ -36,7 +36,7 @@
   --color-chart-3: #199e70;
   --color-chart-4: #c98500;
   --color-chart-5: #d55181;
-  --color-sidebar: #0a0a0a;
+  --color-sidebar: #0a0a0acc;
   --color-sidebar-foreground: #c3c2b7;
   --color-sidebar-primary: #c98500;
   --color-sidebar-primary-foreground: #0d0d0d;
@@ -96,5 +96,33 @@
   }
   html {
     @apply font-sans;
+  }
+
+  /*
+   * Phase 2.5 glassmorphism -- DESIGN.md's Colors section documents which
+   * three surfaces (card/popover/sidebar) carry alpha and why. Targeting
+   * shadcn's own `data-slot` attributes here, rather than hand-editing
+   * components/ui/*.tsx, is this repo's established override mechanism
+   * (see the SidebarProvider height fix in AppShell.tsx for precedent).
+   * Deliberately excludes the player data grid and tooltip -- see DESIGN.md.
+   */
+  [data-slot="card"],
+  [data-slot="sidebar-inner"],
+  [data-slot="select-content"],
+  [data-slot="sheet-content"] {
+    backdrop-filter: blur(12px);
+  }
+
+  /*
+   * Sidebar nav items animate width/height/padding (vendor default) but not
+   * color, so hover snapped instantly instead of fading. Bringing it in line
+   * with DESIGN.md's Motion section (150ms ease-out for row/badge/button
+   * hover) -- everything else in that bucket (button, badge, select trigger)
+   * already ships a color transition from shadcn's own defaults.
+   */
+  [data-slot="sidebar-menu-button"] {
+    transition-property: color, background-color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
   }
 }
