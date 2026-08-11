@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
-import { PlayerBoard } from "@/components/draft/PlayerBoard";
+import {
+  PlayerBoardRows,
+  PlayerBoardToolbar,
+  usePlayerBoard,
+} from "@/components/draft/PlayerBoard";
 import { RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
@@ -113,6 +117,8 @@ export function LiveDraftBoard({
     [rankedPlayers, draftedIds],
   );
 
+  const board = usePlayerBoard(availablePlayers);
+
   const teamSlotOptions = Array.from({ length: config.teamCount }, (_, i) => i + 1);
 
   const handleSelect = (player: Player) => {
@@ -216,31 +222,53 @@ export function LiveDraftBoard({
         </div>
       </div>
 
+      {/*
+       * Full width too, above the two-column grid -- same reasoning as the
+       * "Mark next pick as" toolbar above it. This is PlayerBoard's own
+       * search/filter/column-header bar, but rendered here directly (via
+       * usePlayerBoard/PlayerBoardToolbar rather than the combined
+       * PlayerBoard component) specifically so it can span both columns
+       * instead of being confined to the rows' column alone.
+       */}
+      <div className="sticky top-0 z-10 bg-background pt-4 pb-2">
+        <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
+      </div>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <PlayerBoard
-          players={availablePlayers}
+        <PlayerBoardRows
+          tierGroups={board.tierGroups}
           onSelect={handleSelect}
           recommendations={recommendations}
+          emptyMessage={
+            board.nameQuery.trim() !== ""
+              ? `No players match "${board.nameQuery.trim()}".`
+              : "No players to show."
+          }
         />
 
         {/*
-         * Sticky, not just static -- the left column (PlayerBoard) is much
-         * taller than the viewport on a long board, so without this the
-         * roster/recommendations would scroll away entirely while scanning
-         * available players. `self-start` is required, not optional: without
-         * it, the default `align-items: stretch` grows this element to the
-         * full grid ROW height (matching PlayerBoard's, since it's the
+         * Sticky, not just static -- the left column is much taller than the
+         * viewport on a long board, so without this the roster/
+         * recommendations would scroll away entirely while scanning
+         * available players. `self-start` is required, not optional: the
+         * default `align-items: stretch` would grow this element to the
+         * full grid ROW height (matching the rows column's, since it's the
          * taller sibling), and a sticky element that's already as tall as
          * its own scroll range has nothing left to "stick" against -- it
          * just scrolls normally with the rest of the row. `self-start` keeps
          * this element at its own natural (short) height instead, anchored
          * to the top of the row, which is what actually gives `sticky`
-         * something to stick to. top-0 is safe here for the same structural
-         * reason PlayerBoard's sticky bar is: main carries zero padding of
-         * its own (see AppShell.tsx), so there's no ancestor padding gap for
-         * scrolled content to show through above it.
+         * something to stick to.
+         *
+         * `top-24` (96px), not `top-0`: the toolbar above is ALSO sticky at
+         * the true top of the page now that it spans full width, so this
+         * sidebar needs to stick just below it, not underneath/behind it.
+         * 96px comes from that toolbar's own rendered height (pt-4 pb-2
+         * wrapper padding + the search/tabs row + the column header row) --
+         * approximate, not measured live, so it may need a small nudge if
+         * the toolbar's height ever changes.
          */}
-        <div className="sticky top-0 h-fit space-y-6 self-start">
+        <div className="sticky top-24 h-fit space-y-6 self-start">
           <RosterPanel
             players={rankedPlayers}
             draftedIds={yourRoster}

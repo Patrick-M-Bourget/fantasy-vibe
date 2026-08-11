@@ -113,12 +113,18 @@ Sheet's tier ordering/valueScore are untouched by any of this.
   PPG descending. Nulls (`"--"`) always sort last regardless of direction. Pure
   `sortPlayers` comparator, unit-tested (`PlayerBoard.test.ts`).
 - **Sticky roster/recommendations (`LiveDraftBoard`):** the right-column sidebar
-  (`RosterPanel` + `RecommendationPanel`) is `sticky top-0 self-start`, so it stays
+  (`RosterPanel` + `RecommendationPanel`) is `sticky top-24 self-start`, so it stays
   visible while scrolling a long player board instead of scrolling away with it.
   `self-start` is required -- the default (stretched) grid-item height defeats
   `sticky` entirely (a box already as tall as the scroll range has nothing left to
   "stick" against); this shipped stretched first, was reported back as not sticking
-  at all, and got corrected -- see `.agent/memory/lessons.md`.
+  at all, and got corrected -- see `.agent/memory/lessons.md`. `top-24` (96px), not
+  `top-0`, because the search/filter/column-header toolbar above it is _also_ sticky
+  at the true page top now that it spans full width (`PlayerBoard` was split into
+  `usePlayerBoard`/`PlayerBoardToolbar`/`PlayerBoardRows` specifically so Live Draft
+  could render that toolbar full-width above the two-column grid instead of confined
+  to the rows' own column) -- the sidebar needs to stick just below it, not behind
+  it. 96px is the toolbar's approximate rendered height, not a measured/live value.
 - **Pick straight from "Recommended" (`RecommendationPanel`):** each of the two lines
   (best value / best at need) now has its own "Pick" button, wired to the same
   `onSelect` callback `PlayerBoard` already uses -- no need to find the player in the
