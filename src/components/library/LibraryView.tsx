@@ -16,7 +16,16 @@ import { DraftConfigForm } from "@/components/draft/DraftConfigForm";
 import { TierBadge } from "@/components/draft/TierBadge";
 import { PlayerRow } from "@/components/draft/PlayerRow";
 import { PlayerBoard } from "@/components/draft/PlayerBoard";
-import type { Player } from "@/lib/types";
+import { RosterPanel } from "@/components/draft/RosterPanel";
+import { RecommendationPanel } from "@/components/draft/RecommendationPanel";
+import { DEFAULT_ROSTER_SLOTS, type DraftConfig, type Player } from "@/lib/types";
+
+const GALLERY_CONFIG: DraftConfig = {
+  teamCount: 12,
+  pickSlot: 1,
+  scoringType: "ppr",
+  rosterSlots: DEFAULT_ROSTER_SLOTS,
+};
 
 const GALLERY_PLAYERS: Player[] = [
   {
@@ -93,8 +102,7 @@ export function LibraryView() {
       <div>
         <h1 className="text-display-lg leading-display-lg font-display-lg">Component Library</h1>
         <p className="mt-2 text-body-md leading-body-md text-muted-foreground">
-          Dev-only gallery of every shared component. `PlayerBoard`, `RosterPanel`, and
-          `RecommendationPanel` get their own sections here once Phase 2/3 build them.
+          Dev-only gallery of every shared component.
         </p>
       </div>
 
@@ -192,6 +200,27 @@ export function LibraryView() {
       <GallerySection title="PlayerBoard (the one tiered-board implementation, reused by all 3 modes)">
         <div className="w-full">
           <PlayerBoard players={GALLERY_PLAYERS} />
+        </div>
+      </GallerySection>
+
+      <GallerySection title="RosterPanel (FR2.3, reused unchanged by Phase 3)">
+        <div className="w-64">
+          <RosterPanel
+            players={GALLERY_PLAYERS}
+            draftedIds={["g2"]}
+            rosterSlots={GALLERY_CONFIG.rosterSlots}
+          />
+        </div>
+      </GallerySection>
+
+      <GallerySection title="RecommendationPanel (FR2.4, getRecommendations also called directly by Phase 3's bots)">
+        <div className="w-64">
+          <RecommendationPanel
+            players={GALLERY_PLAYERS}
+            draftedIds={["g2"]}
+            yourRosterIds={["g2"]}
+            config={GALLERY_CONFIG}
+          />
         </div>
       </GallerySection>
 
