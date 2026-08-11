@@ -1,7 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
 import { PlayerBoard } from "@/components/draft/PlayerBoard";
 import { RosterPanel } from "@/components/draft/RosterPanel";
 import { RecommendationPanel } from "@/components/draft/RecommendationPanel";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -11,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDraftConfig } from "@/lib/draftConfig";
 import { pickNumberToTeamSlot, useLiveDraftState } from "@/lib/draftState";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
@@ -39,7 +52,7 @@ const staticPlayers: StaticPlayerRecord[] = Object.values(playerModules)[0]?.def
 export function LiveDraftBoard() {
   const [config] = useDraftConfig();
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
-  const { state, markDrafted, undo, yourTeamSlot, yourRoster } = useLiveDraftState(config);
+  const { state, markDrafted, undo, reset, yourTeamSlot, yourRoster } = useLiveDraftState(config);
   const onTheClock = pickNumberToTeamSlot(state.currentPick, config.teamCount);
 
   // Which team slot the next marked-drafted player is attributed to -- FR2.1
@@ -125,14 +138,55 @@ export function LiveDraftBoard() {
             {onTheClock === yourTeamSlot ? " (you)" : ""}
           </p>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={undo}
-            disabled={state.picks.length === 0}
-          >
-            Undo last pick
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={undo}
+              disabled={state.picks.length === 0}
+            >
+              Undo last pick
+            </Button>
+
+            {/*
+             * Discreet icon, not a labeled button -- restarting a draft is
+             * rare and destructive (wipes every pick), so it shouldn't read
+             * as equally weighted with "Undo last pick" in the same row.
+             * AlertDialog gates the actual reset behind a confirm step.
+             */}
+            <AlertDialog>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      disabled={state.picks.length === 0}
+                      aria-label="Reset draft"
+                    >
+                      <RotateCcw />
+                    </Button>
+                  </AlertDialogTrigger>
+                </TooltipTrigger>
+                <TooltipContent>Reset draft</TooltipContent>
+              </Tooltip>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Reset this draft?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This clears every pick and restarts at pick 1. It can't be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction variant="destructive" onClick={reset}>
+                    Reset draft
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         </div>
 
         <PlayerBoard players={availablePlayers} onSelect={handleSelect} />

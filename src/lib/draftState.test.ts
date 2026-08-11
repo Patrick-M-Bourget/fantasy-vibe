@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   addPick,
@@ -164,5 +164,21 @@ describe("useLiveDraftState -- pickSlot sync across remounts (regression)", () =
     // draft's picks to a different team even if config disagrees.
     expect(result.current.state.pickSlot).toBe(1);
     expect(result.current.yourTeamSlot).toBe(1);
+  });
+});
+
+describe("useLiveDraftState -- reset", () => {
+  it("wipes every pick and restarts at pick 1, keeping the current config.pickSlot", () => {
+    setLiveDraftState(addPick(addPick(createEmptyDraftState(5), "player-a", 5), "player-b", 6));
+
+    const { result } = renderHook(() => useLiveDraftState(config(5)));
+    expect(result.current.state.picks).toHaveLength(2);
+
+    act(() => {
+      result.current.reset();
+    });
+
+    expect(result.current.state).toEqual(createEmptyDraftState(5));
+    expect(getLiveDraftState(5)).toEqual(createEmptyDraftState(5));
   });
 });

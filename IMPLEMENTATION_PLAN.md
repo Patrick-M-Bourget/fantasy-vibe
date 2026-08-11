@@ -65,7 +65,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 ## Phase 2 — Live Draft Copilot — done
 
 - **FR2.1** Manual pick tracking: search-and-mark any player as drafted by anyone (via `PlayerBoard`'s `onSelect`), works with any real-world draft platform. Marking appends a `DraftPick` to `DraftState.picks`.
-- **FR2.2** Undo: a visible "undo last pick" action pops the most recent `DraftPick`.
+- **FR2.2** Undo: a visible "undo last pick" action pops the most recent `DraftPick`. A discreet icon button next to it (`useLiveDraftState`'s `reset`) restarts the draft from scratch -- wipes every pick, back to pick 1 -- gated behind an `AlertDialog` confirm step since it's destructive and, unlike undo, not a single step you can walk back.
 - **FR2.3** Two-column layout: `PlayerBoard` (available players, shrinks as picks are made) on the left; `RosterPanel` + `RecommendationPanel` stacked in a right sidebar. Inherits `PlayerRow`'s injury badge from FR1.4 automatically since it's the same shared component.
 - **FR2.4** Recommendations: "best value available" and "best value at a position you still need" (using Phase 1's roster construction) — this valuation function is the single implementation Phase 3's AI opponents also call (see FR3.1), not a parallel one.
 - **FR2.5** Persistence: `liveDraftState` auto-saves to `localStorage` on every change, restores on reload. `DraftConfig`'s team count/pick slot lock as soon as `picks` is non-empty.

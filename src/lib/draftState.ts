@@ -113,6 +113,8 @@ export interface LiveDraftStateActions {
   markDrafted: (playerId: string, teamSlot: number) => void;
   /** FR2.2: pop the most recent pick. */
   undo: () => void;
+  /** Wipes every pick and restarts at pick 1 -- for restarting a draft from scratch. */
+  reset: () => void;
   yourTeamSlot: number;
   /** Derived from `picks` filtered to `teamSlot === yourTeamSlot`, not separately tracked state. */
   yourRoster: string[];
@@ -161,9 +163,13 @@ export function useLiveDraftState(config: DraftConfig): LiveDraftStateActions {
     setState((prev) => undoLastPick(prev));
   }, []);
 
+  const reset = useCallback(() => {
+    setState(createEmptyDraftState(config.pickSlot));
+  }, [config.pickSlot]);
+
   const yourTeamSlot = state.pickSlot;
   const yourRoster = rosterIdsForTeamSlot(state.picks, yourTeamSlot);
   const isYourPick = pickNumberToTeamSlot(state.currentPick, config.teamCount) === yourTeamSlot;
 
-  return { state, markDrafted, undo, yourTeamSlot, yourRoster, isYourPick };
+  return { state, markDrafted, undo, reset, yourTeamSlot, yourRoster, isYourPick };
 }
