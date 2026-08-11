@@ -120,7 +120,7 @@ export function LiveDraftBoard() {
             </Select>
           </div>
 
-          <p className="text-body-sm leading-body-sm text-muted-foreground">
+          <p className="rounded-lg border bg-card px-3 py-1.5 text-body-sm leading-body-sm text-muted-foreground">
             Pick {state.currentPick} -- on the clock: Team {onTheClock}
             {onTheClock === yourTeamSlot ? " (you)" : ""}
           </p>
