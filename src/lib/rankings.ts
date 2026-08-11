@@ -249,6 +249,7 @@ export function buildRankings(
     entry: PpgEntry;
     vorp: number | null;
     adpRank: number | null;
+    adpValue: number | null;
     valueScore: number;
   }
 
@@ -275,7 +276,13 @@ export function buildRankings(
       continue; // neither vorp nor adp -- nothing to rank on, excluded
     }
 
-    blended.push({ entry, vorp, adpRank: adpRankById.get(id) ?? null, valueScore });
+    blended.push({
+      entry,
+      vorp,
+      adpRank: adpRankById.get(id) ?? null,
+      adpValue: adpValueById.get(id) ?? null,
+      valueScore,
+    });
   }
 
   blended.sort((a, b) => b.valueScore - a.valueScore);
@@ -295,6 +302,7 @@ export function buildRankings(
       byeWeek: record.byeWeek,
       injuryStatus: status?.injuryStatus ?? null,
       adpRank: b.adpRank,
+      adpValue: b.adpValue,
       pointsPerGame: b.entry.pointsPerGame,
       vorp: b.vorp,
       valueScore: valueScores[index],

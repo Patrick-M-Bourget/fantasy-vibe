@@ -114,6 +114,7 @@ export interface Player {
   byeWeek: number | null;
   injuryStatus: string | null;
   adpRank: number | null;
+  adpValue: number | null; // the raw ADP number (e.g. 4.2) for the configured team-count bucket/scoring type -- adpRank is just its sort position
   pointsPerGame: number | null;
   vorp: number | null;
   valueScore: number; // higher is better; the blended ADP+VORP score tiers are computed from

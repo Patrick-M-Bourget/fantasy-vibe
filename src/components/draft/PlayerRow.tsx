@@ -11,7 +11,12 @@ import { cn } from "@/lib/utils";
  * the one definition both PlayerRowHeader and PlayerRow apply identically.
  */
 const ROW_GRID_COLUMNS =
-  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_minmax(5.5rem,auto)] items-center gap-3";
+  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_minmax(5.5rem,auto)] items-center gap-3";
+
+/** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
+function formatDecimal(value: number | null): string {
+  return value !== null ? value.toFixed(1) : "--";
+}
 
 /**
  * Column legend -- rendered once by PlayerBoard, above the tier sections, not
@@ -29,6 +34,8 @@ export function PlayerRowHeader() {
       <span>PLAYER</span>
       <span>TEAM</span>
       <span>BYE</span>
+      <span>ADP</span>
+      <span>PPG</span>
       <span>STATUS</span>
     </div>
   );
@@ -42,6 +49,13 @@ export function PlayerRowHeader() {
  * safeguard, not the start of the deferred rich-card backlog item). The
  * STATUS column always exists (empty when healthy), same grid template as
  * `PlayerRowHeader`, so it never affects earlier columns' positions.
+ *
+ * ADP is the raw draft-slot number (e.g. "4.2") for the configured
+ * team-count bucket/scoring type -- `adpRank` is just its sort position.
+ * PPG is `pointsPerGame`: a recency-weighted average of *actual* points
+ * from the last 1-2 real seasons (scoring.ts), not a forward-looking
+ * projection model -- both null ("--") for rookies and all DST/K (no
+ * computed stats in v1, ranked via the ADP-only fallback in rankings.ts).
  *
  * No per-row tier badge -- tier is signaled by PlayerBoard's section
  * grouping/header, per PRD.md's UI layout ("the tier boundary itself is the
@@ -81,6 +95,8 @@ export function PlayerRow({
       <span className="text-muted-foreground">
         {player.byeWeek !== null ? `Bye ${player.byeWeek}` : "--"}
       </span>
+      <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
+      <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
       {player.injuryStatus ? (
         <Badge variant="destructive" className="w-fit">
           {player.injuryStatus}

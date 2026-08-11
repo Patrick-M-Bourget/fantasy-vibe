@@ -197,6 +197,18 @@ describe("buildRankings", () => {
     expect(byId.get("te1")?.vorp).toBe(0);
   });
 
+  it("exposes the raw ADP value (not just its rank) for display", () => {
+    // The adp() fixture helper sets each player's standard ADP to exactly
+    // their intended rank 1..9 -- adpValue should be that raw number,
+    // distinct from adpRank (same value here only because of how this
+    // fixture was constructed, not because they're the same field).
+    expect(byId.get("rb1")?.adpValue).toBe(1);
+    expect(byId.get("k1")?.adpValue).toBe(9);
+    // Rookie has no seasonStats (pointsPerGame null) but does have an ADP
+    // value -- the ADP-only fallback path, same field populated either way.
+    expect(byId.get("rookie-wr")?.adpValue).toBe(8);
+  });
+
   it("falls back to ADP-only ranking for stats-less players (DST, rookie, K)", () => {
     for (const id of ["dst1", "rookie-wr", "k1"]) {
       const player = byId.get(id);
