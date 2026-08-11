@@ -338,3 +338,43 @@ repo that hasn't picked up this fix yet. If a fresh project ever shows
 "multiple candidate TSConfigRootDirs" or a suspiciously-doubled test count
 while a background agent is running, check for an unexcluded
 `.claude/worktrees/` before assuming the code itself is broken.
+
+## 2026-08-11 — Checking aggregate roster _size_ isn't the same as checking per-slot _fill_
+
+Wrote an end-to-end mock-draft stress test asserting every bot's final
+roster had the right total player count (`teamCount × totalRosterSize`).
+All green, 7/7 configs. A second, independent review pass then ran a
+similar-looking stress test that additionally checked each named/FLEX
+slot's _individual_ fill via `bucketRoster` -- and immediately found bots
+finishing entire drafts with an empty DST or K slot, silently compensated
+for by extra bench-eligible skill players. The total count was always
+correct; which _bucket_ those players landed in wasn't.
+
+**Why:** `simulator.ts`'s candidate pool for a bot pick was `bestAtNeed`
+(genuinely position-aware) plus `bestValue` and next-best-available padding
+(both position-_blind_ -- just "highest `valueScore` still on the board").
+In an ~800-player pool, the single highest-ranked undrafted player is
+essentially never a DST/K, so those three candidates (60% of the weighted-
+random draw) were functionally always skill players. A bot could easily
+roll one of those in its second-to-last round instead of its last open
+DST/K need, and by the final round the DST/K slot for that team would just
+... stay empty forever, with a redundant 3rd bench WR standing in for the
+missing count. Checking `picks.length` (or any roster-wide total) can't see
+this at all -- the number is right, the _distribution_ is wrong.
+
+**Fix:** `openRequiredSlots()` in `simulator.ts` -- once a bot's remaining
+pick count drops to (or below) its remaining required named/FLEX slot
+count, there's no slack left for a value/luxury pick, so the candidate pool
+collapses to `[bestAtNeed]` only for that pick. Reuses `bucketRoster`
+(`RosterPanel`) rather than re-deriving the same greedy-fill logic a third
+time.
+
+**How to apply:** whenever testing "does a simulated/generated allocation
+process respect a structured capacity constraint" (roster slots, seating
+charts, bin-packing, anything with named buckets and a total), asserting
+the _total_ count matches is necessary but nowhere near sufficient -- it
+can't distinguish a correct allocation from one that's merely
+count-compensated in the wrong bucket. Assert per-bucket fill against
+capacity, every bucket, every simulated run. This will matter again for
+any future roster-construction logic (trades, keeper drafts, etc.) built
+on top of `rosterSlots`.

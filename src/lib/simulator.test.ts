@@ -66,6 +66,52 @@ describe("pickCandidates", () => {
     const draftedIds = players.map((p) => p.id);
     expect(pickCandidates(players, draftedIds, [], config)).toEqual([]);
   });
+
+  // Regression test for a real bug found via an end-to-end mock-draft stress
+  // test (simulating full 8/12/14-team drafts against real ranked data):
+  // bots reliably finished the draft with an EMPTY DST or K slot, because
+  // `bestValue`/the padding candidates are always position-blind (there are
+  // hundreds of undrafted skill players at any point, so those slots are
+  // essentially never DST/K) -- the 60% combined weight on those three
+  // non-`bestAtNeed` candidates meant a bot could gamble away its very last
+  // pick on a redundant skill player with zero rounds left to recover.
+  it("once a bot has no picks left to spare, forces the single genuinely-needed pick -- no luxury candidates", () => {
+    const tightConfig: DraftConfig = {
+      teamCount: 12,
+      pickSlot: 1,
+      scoringType: "ppr",
+      rosterSlots: { QB: 1, RB: 1, WR: 1, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 0 },
+    };
+    // A top-ranked skill player still sits at the head of the ranked list --
+    // exactly the scenario that used to let a bot ignore its last real need
+    // in favor of "best value available."
+    const topSkillPlayer = player({ id: "skill-1", name: "Top Skill Player", position: "WR" });
+    const theOnlyDst = player({ id: "dst-1", name: "The Only DST", position: "DST" });
+    const pool = [topSkillPlayer, theOnlyDst];
+
+    // This bot has already filled every slot except DST (QB/RB/WR/TE/K all
+    // done) -- exactly one pick left, and exactly one required slot open.
+    const almostFullRoster = ["qb-done", "rb-done", "wr-done", "te-done", "k-done"];
+    const rosterPlayers = [
+      player({ id: "qb-done", position: "QB" }),
+      player({ id: "rb-done", position: "RB" }),
+      player({ id: "wr-done", position: "WR" }),
+      player({ id: "te-done", position: "TE" }),
+      player({ id: "k-done", position: "K" }),
+      ...pool,
+    ];
+
+    // In real usage `botRosterIds` is always a subset of the globally-drafted
+    // set -- mirror that here rather than leaving already-rostered players
+    // showing as still available.
+    const candidates = pickCandidates(
+      rosterPlayers,
+      almostFullRoster,
+      almostFullRoster,
+      tightConfig,
+    );
+    expect(candidates.map((p) => p.id)).toEqual(["dst-1"]);
+  });
 });
 
 describe("chooseBotPick", () => {
