@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * the one definition both PlayerRowHeader and PlayerRow apply identically.
  */
 const ROW_GRID_COLUMNS =
-  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_minmax(5.5rem,auto)] items-center gap-3";
+  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_minmax(5.5rem,auto)] items-center gap-3";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -39,10 +39,10 @@ export function PlayerRowHeader() {
     >
       <span>POS</span>
       <span>PLAYER</span>
+      <span>PPG</span>
+      <span>ADP</span>
       <span>TEAM</span>
       <span>BYE</span>
-      <span>ADP</span>
-      <span>PPG</span>
       <span>STATUS</span>
     </div>
   );
@@ -103,12 +103,12 @@ export function PlayerRow({
     >
       <span className="text-muted-foreground">{player.position}</span>
       <span className="min-w-0 truncate font-body-sm">{player.name}</span>
+      <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
+      <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
       <span className="text-muted-foreground">{player.team}</span>
       <span className="text-muted-foreground">
         {player.byeWeek !== null ? `Bye ${player.byeWeek}` : "--"}
       </span>
-      <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
-      <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
       {player.injuryStatus ? (
         <Badge variant="destructive" className="w-fit">
           {player.injuryStatus}
