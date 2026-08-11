@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useDraftConfig } from "@/lib/draftConfig";
+import { hasLiveDraftPicks } from "@/lib/draftState";
 import {
   getCachedSleeperPlayerStatus,
   getSleeperPlayerCache,
@@ -66,6 +67,12 @@ function formatTimestamp(iso: string): string {
 
 export function DraftConfigForm() {
   const [config, setConfig] = useDraftConfig();
+  // FR2.5: teamCount/pickSlot lock as soon as the live draft has picks --
+  // changing either mid-draft would silently mis-attribute every pick made
+  // so far. scoringType stays editable always. Read once per mount, same as
+  // hasSavedDraftConfig's usage elsewhere -- this form isn't mounted while a
+  // live draft is actively adding picks on another page.
+  const liveDraftLocked = hasLiveDraftPicks();
   const [rosterOpen, setRosterOpen] = useState(false);
   const [sleeperCache, setSleeperCache] = useState<SleeperPlayerCache | null>(() =>
     getCachedSleeperPlayerStatus(),
@@ -151,7 +158,11 @@ export function DraftConfigForm() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="grid gap-1.5">
               <Label htmlFor="team-count">Number of teams</Label>
-              <Select value={String(config.teamCount)} onValueChange={handleTeamCountChange}>
+              <Select
+                value={String(config.teamCount)}
+                onValueChange={handleTeamCountChange}
+                disabled={liveDraftLocked}
+              >
                 <SelectTrigger id="team-count" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -167,7 +178,11 @@ export function DraftConfigForm() {
 
             <div className="grid gap-1.5">
               <Label htmlFor="pick-slot">Your pick slot</Label>
-              <Select value={String(config.pickSlot)} onValueChange={handlePickSlotChange}>
+              <Select
+                value={String(config.pickSlot)}
+                onValueChange={handlePickSlotChange}
+                disabled={liveDraftLocked}
+              >
                 <SelectTrigger id="pick-slot" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -197,6 +212,13 @@ export function DraftConfigForm() {
               </Select>
             </div>
           </div>
+
+          {liveDraftLocked && (
+            <p className="text-body-sm leading-body-sm text-muted-foreground">
+              Team count and pick slot are locked once your live draft has picks -- changing them
+              would break which picks are yours.
+            </p>
+          )}
 
           <Separator />
 

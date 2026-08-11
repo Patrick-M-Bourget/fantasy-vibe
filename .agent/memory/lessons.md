@@ -80,3 +80,39 @@ include a real, obviously-large deliberate cliff sized many multiples of the
 surrounding gaps (not a 1.5x-vs-1.0x margin) so the assertion isn't
 coincidentally passing due to fixture-specific floating-point luck — see the
 rewritten fixture in `rankings.test.ts` for the pattern.
+
+## 2026-08-11 — "Top-K-largest-gaps" tiering doesn't scale, even with correct values
+
+The z-score fix above was necessary but not sufficient. Once the real data
+pipeline landed (797 real players, real VORP from real stats), re-ran the
+same live-data check that caught the first bug: Tier 2 alone absorbed 758
+of 797 players (95%). The z-scoring was correct -- the _shape_ of the
+distribution is what broke "top 5 largest gaps" this time.
+
+**Why:** any real ranking has a small elite cluster, a large gradually-
+declining middle mass, and a thin tail. The biggest RAW gaps concentrate at
+the extremes (stars separating from the pack; the worst players separating
+from the deep-bench pack) almost by definition. "Top 5 gaps" spends its
+entire boundary budget on those few extreme jumps, leaving nothing to
+segment the huge middle -- which is exactly where a real drafter needs tier
+boundaries most (e.g. "is there a real cliff between pick 24 and pick 30?").
+This isn't a bug in gap-counting arithmetic; it's the wrong algorithm for
+this shape of distribution, at any scale beyond a small hand-built fixture.
+
+**Fix:** replaced gap-counting with 1D k-means (Lloyd's algorithm, up to 6
+clusters) in `computeTierBoundaries`. k-means minimizes within-cluster
+variance across the _whole_ distribution rather than chasing the single
+largest jumps, so it naturally produces balanced, meaningful tiers whether
+the input is 9 players or 797. Verified: tier sizes went from
+`44 pinned to tier 1, 758 to tier 2, ...` (post-z-score-fix, pre-k-means) to
+a sensible `44, 104, 173, 228, 222, 26` on the same real dataset.
+
+**How to apply:** the durable regression test isn't "does this specific
+fixture produce the right tiers" (that only proves the algorithm works on
+one small case) -- it's "does a large, smoothly-varying distribution stay
+balanced across tiers" (see `rankings.test.ts`'s "tiering stays balanced at
+real scale" describe block: a uniform 60-player ADP sequence, asserting no
+tier exceeds half the population). Any future change to tiering logic
+should be checked against a large synthetic distribution, not just a
+9-player hand-built fixture -- small fixtures can't expose this failure
+mode at all, which is exactly how it slipped through the first fix.

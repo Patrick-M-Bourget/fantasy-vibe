@@ -73,12 +73,13 @@ function adp(standard: number | null): StaticPlayerRecord["adp"] {
  *   rookie-wr:-1.161895003862225    (adp-only)
  *   k1:       -1.5491933384829668   (adp-only)
  *
- * Consecutive gaps: [0.1936, 0.5135, 0.9345, 0.1936, 0.1936, 0.1936, 0.4210, 0.3873].
- * Top 5 (dst1->qb1 0.9345, wr1->dst1 0.5135, te1->rookieWR 0.4210, rookieWR->k1 0.3873, and
- * the first of the four tied ~0.1936 gaps, rb1->wr1) land tier boundaries after indices
- * 0,1,2,6,7 -> tiers [1,2,3,4,4,4,4,5,6]. Six distinct tiers, hitting the cap exactly --
- * a genuinely useful regression check that z-scoring produces real separation instead of
- * the uniform rank-integer spacing that caused the original bug (see lessons.md).
+ * Tiers via 1D k-means (up to 6 clusters, see rankings.ts's computeTierBoundaries --
+ * this replaced an earlier "top-5-gaps" approach that itself replaced rank-blending;
+ * see lessons.md for both). Computed with the same throwaway script, not by hand:
+ * boundaries land after indices [1, 2, 3, 5, 6] -> tiers [1,1,2,3,4,4,5,6,6]. Six
+ * distinct tiers, hitting the cap, with rb1/wr1 (closest pair at the top) and
+ * rb2/wr2 (closest pair in the middle) each correctly clustered together instead
+ * of being arbitrarily split by a gap-counting rule.
  */
 const config: DraftConfig = {
   teamCount: 2,
@@ -229,21 +230,18 @@ describe("buildRankings", () => {
     players.forEach((p, i) => expect(p.valueScore).toBeCloseTo(expected[i], 10));
   });
 
-  it("places tier boundaries at the real z-score cliffs, not uniform rank spacing", () => {
-    // This is the regression test for the bug found testing against real data: blending
-    // RANK positions (always exactly 1 apart) made every gap look the same size, so
-    // "top 5 gaps" degenerated into an arbitrary tie-break instead of finding real cliffs.
-    // With z-scored values, the genuinely large dst1->qb1 gap (0.9345, more than 4x the
-    // four ~0.19 gaps elsewhere) must survive into the boundary selection.
+  it("clusters tiers by k-means proximity, grouping the closest pairs together", () => {
+    // rb1/wr1 (1.4817/1.2881, the closest pair at the top) cluster into tier 1;
+    // rb2/wr2 (-0.3536/-0.5472, the closest pair in the middle) cluster into tier 4.
+    // Every other player is far enough from its neighbors to get its own tier.
     expect(byId.get("rb1")?.tier).toBe(1);
-    expect(byId.get("wr1")?.tier).toBe(2);
-    expect(byId.get("dst1")?.tier).toBe(3);
-    // qb1/rb2/wr2/te1 form the tight middle cluster (~0.19 gaps) -- same tier.
-    expect(byId.get("qb1")?.tier).toBe(4);
+    expect(byId.get("wr1")?.tier).toBe(1);
+    expect(byId.get("dst1")?.tier).toBe(2);
+    expect(byId.get("qb1")?.tier).toBe(3);
     expect(byId.get("rb2")?.tier).toBe(4);
     expect(byId.get("wr2")?.tier).toBe(4);
-    expect(byId.get("te1")?.tier).toBe(4);
-    expect(byId.get("rookie-wr")?.tier).toBe(5);
+    expect(byId.get("te1")?.tier).toBe(5);
+    expect(byId.get("rookie-wr")?.tier).toBe(6);
     expect(byId.get("k1")?.tier).toBe(6);
   });
 
@@ -251,6 +249,52 @@ describe("buildRankings", () => {
     const tiers = new Set(players.map((p) => p.tier));
     expect(tiers.size).toBeLessThanOrEqual(6);
     expect(Math.max(...players.map((p) => p.tier))).toBeLessThanOrEqual(6);
+  });
+});
+
+describe("buildRankings -- tiering stays balanced at real scale (regression)", () => {
+  // The actual bug this guards against: on a real 797-player dataset, the
+  // *previous* tiering approach (top-5-largest-gaps) put 758 of them in a
+  // single tier. A perfectly uniform ADP sequence (1, 2, 3, ..., 60) is a
+  // minimal reproduction -- every consecutive gap is IDENTICAL after
+  // z-scoring (a linear transform of an arithmetic sequence stays
+  // arithmetic), which is exactly the degenerate shape that broke gap-based
+  // tiering: with no gap standing out, "top 5 gaps" arbitrarily picks the
+  // first 5 tied positions, dumping the remaining ~55 into one tier. k-means
+  // instead partitions by proximity across the whole range, so a uniform
+  // distribution should split into roughly equal-sized tiers.
+  const PLAYER_COUNT = 60;
+  const uniformAdpRecords: StaticPlayerRecord[] = Array.from({ length: PLAYER_COUNT }, (_, i) => ({
+    id: `p${i}`,
+    name: `Player ${i}`,
+    position: "WR",
+    team: "AAA",
+    adp: adp(i + 1),
+    seasonStats: [],
+    byeWeek: null,
+  }));
+
+  const config: DraftConfig = {
+    teamCount: 12,
+    pickSlot: 1,
+    scoringType: "standard",
+    rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
+  };
+
+  it("splits a uniform distribution into balanced tiers, not one dominant tier", () => {
+    const players = buildRankings(uniformAdpRecords, config);
+    expect(players).toHaveLength(PLAYER_COUNT);
+
+    const tierSizes = new Map<number, number>();
+    for (const p of players) tierSizes.set(p.tier, (tierSizes.get(p.tier) ?? 0) + 1);
+
+    expect(tierSizes.size).toBe(6); // a uniform spread should actually use all 6 tiers
+    // No tier should dominate -- the bug produced a tier with ~92% of players
+    // (758/797); a healthy split of 60 uniform players keeps every tier well
+    // under half.
+    for (const size of tierSizes.values()) {
+      expect(size).toBeLessThan(PLAYER_COUNT / 2);
+    }
   });
 });
 

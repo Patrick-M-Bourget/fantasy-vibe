@@ -23,7 +23,6 @@ export function snapToSupportedTeamCount(teamCount: number): SupportedTeamCount 
 
 /** Cap on tier count, matching DESIGN.md's 6-color tier-badge ramp. */
 const MAX_TIERS = 6;
-const MAX_TIER_BOUNDARIES = MAX_TIERS - 1;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -123,21 +122,67 @@ function zScoreMap(values: Map<string, number>, invert = false): Map<string, num
 }
 
 /**
- * Tier boundaries: indices (into the sorted-descending player list) of the
- * up-to-5 largest value-score gaps. A boundary at index i means "a new tier
- * starts right after player i". Returned sorted ascending.
+ * Given cluster centroids (sorted descending, matching `sorted`'s order),
+ * returns the boundary index of every cluster except the last -- the last
+ * point whose value is still closer to centroid c than to centroid c+1.
+ * Guarantees each cluster gets at least one point and boundaries strictly
+ * increase, since both `sorted` and `centroids` are monotonic.
+ */
+function boundariesFromCentroids(sorted: number[], centroids: number[]): number[] {
+  const n = sorted.length;
+  const boundaries: number[] = [];
+  let start = 0;
+  for (let c = 0; c < centroids.length - 1; c++) {
+    const midpoint = (centroids[c] + centroids[c + 1]) / 2;
+    let end = start;
+    while (end < n - 1 && sorted[end + 1] >= midpoint) end++;
+    boundaries.push(Math.max(end, start));
+    start = boundaries[boundaries.length - 1] + 1;
+  }
+  return boundaries;
+}
+
+/**
+ * Tier boundaries via 1D k-means (Lloyd's algorithm, up to MAX_TIERS
+ * clusters) -- replaces an earlier "top-5-largest-gaps" approach that broke
+ * down at real scale. With one small elite cluster and a large, gradually
+ * declining middle mass (the normal shape of any real ranking), the biggest
+ * RAW gaps concentrate at the extremes, starving the middle of boundaries
+ * entirely: on a real 797-player dataset, tier 2 alone absorbed 758 of them
+ * (see .agent/memory/lessons.md). k-means instead minimizes within-cluster
+ * variance across the *whole* distribution, so tiers stay meaningful at any
+ * list size, from a 9-player test fixture to hundreds of real players.
+ *
+ * 1D k-means on sorted data always yields contiguous clusters (a well-known
+ * property), so centroids stay ordered and this returns the same "boundary
+ * index" contract `assignTiers` already expects -- no caller changes needed.
+ * Deterministic (evenly-spaced percentile seeding, not random), so it's
+ * reproducible and testable rather than seed-dependent.
  */
 function computeTierBoundaries(sortedValueScores: number[]): number[] {
-  const gaps: { index: number; gap: number }[] = [];
-  for (let i = 0; i < sortedValueScores.length - 1; i++) {
-    gaps.push({ index: i, gap: sortedValueScores[i] - sortedValueScores[i + 1] });
+  const n = sortedValueScores.length;
+  const k = Math.min(MAX_TIERS, n);
+  if (k <= 1) return [];
+
+  let centroids = Array.from({ length: k }, (_, i) => sortedValueScores[Math.floor((i * n) / k)]);
+
+  for (let iter = 0; iter < 25; iter++) {
+    const boundaries = boundariesFromCentroids(sortedValueScores, centroids);
+    let start = 0;
+    const nextCentroids = [...boundaries, n - 1].map((end) => {
+      let sum = 0;
+      for (let i = start; i <= end; i++) sum += sortedValueScores[i];
+      const centroid = sum / (end - start + 1);
+      start = end + 1;
+      return centroid;
+    });
+
+    const converged = nextCentroids.every((c, i) => Math.abs(c - centroids[i]) < 1e-9);
+    centroids = nextCentroids;
+    if (converged) break;
   }
 
-  return gaps
-    .sort((a, b) => b.gap - a.gap)
-    .slice(0, MAX_TIER_BOUNDARIES)
-    .map((g) => g.index)
-    .sort((a, b) => a - b);
+  return boundariesFromCentroids(sortedValueScores, centroids);
 }
 
 function assignTiers(count: number, boundaries: number[]): number[] {

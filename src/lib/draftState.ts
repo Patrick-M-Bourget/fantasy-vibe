@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useState } from "react";
+import type { DraftConfig, DraftPick, DraftState } from "@/lib/types";
+
+/**
+ * `DraftState` persistence for the Live Draft Copilot (FR2.1/FR2.2/FR2.5).
+ * Mock Draft (Phase 3) gets its own independent `mockDraftState` key -- see
+ * IMPLEMENTATION_PLAN.md's data model section and `.agent/instructions.md`'s
+ * Persistence rules: starting a mock draft must never touch this key.
+ */
+const LIVE_DRAFT_STATE_KEY = "liveDraftState";
+
+export function createEmptyDraftState(pickSlot: number): DraftState {
+  return { pickSlot, picks: [], currentPick: 1 };
+}
+
+function isDraftPick(value: unknown): value is DraftPick {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as DraftPick).pickNumber === "number" &&
+    typeof (value as DraftPick).teamSlot === "number" &&
+    typeof (value as DraftPick).playerId === "string"
+  );
+}
+
+function readRawState(): DraftState | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(LIVE_DRAFT_STATE_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DraftState>;
+    if (
+      typeof parsed.pickSlot !== "number" ||
+      typeof parsed.currentPick !== "number" ||
+      !Array.isArray(parsed.picks) ||
+      !parsed.picks.every(isDraftPick)
+    ) {
+      return null;
+    }
+    return { pickSlot: parsed.pickSlot, picks: parsed.picks, currentPick: parsed.currentPick };
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the persisted `liveDraftState`, falling back to an empty state seeded from `fallbackPickSlot`. */
+export function getLiveDraftState(fallbackPickSlot: number): DraftState {
+  return readRawState() ?? createEmptyDraftState(fallbackPickSlot);
+}
+
+export function setLiveDraftState(state: DraftState): void {
+  try {
+    localStorage.setItem(LIVE_DRAFT_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // localStorage unavailable/full -- degrade to in-memory-only for this
+    // session, same as draftConfig.ts / sleeper.ts.
+  }
+}
+
+/**
+ * Whether `liveDraftState` currently has any picks -- the single source of
+ * truth `DraftConfigForm` reads to lock `teamCount`/`pickSlot` (FR2.5).
+ */
+export function hasLiveDraftPicks(): boolean {
+  const state = readRawState();
+  return state !== null && state.picks.length > 0;
+}
+
+/**
+ * Pure snake-order math: which team slot (1..teamCount) is on the clock for
+ * a given overall pick number. Round 1 (picks 1..teamCount) goes left to
+ * right (slot = position in round); round 2 reverses (teamCount..1); round 3
+ * goes forward again; etc. Exported and independently unit-tested
+ * (draftState.test.ts) -- per IMPLEMENTATION_PLAN.md's verification section,
+ * an off-by-one here would silently mis-attribute every even round.
+ */
+export function pickNumberToTeamSlot(pickNumber: number, teamCount: number): number {
+  const zeroIndexedPick = pickNumber - 1;
+  const round = Math.floor(zeroIndexedPick / teamCount); // 0-indexed round number
+  const positionInRound = zeroIndexedPick % teamCount; // 0-indexed position within the round
+  const roundReversed = round % 2 === 1; // even rounds (2, 4, ...) reverse
+  return roundReversed ? teamCount - positionInRound : positionInRound + 1;
+}
+
+/**
+ * Pure: appends a `DraftPick` for the current `currentPick` number and
+ * advances it. `picks` stays an ordered array (never a Map) so this and
+ * `undoLastPick` are both trivial appends/pops.
+ */
+export function addPick(state: DraftState, playerId: string, teamSlot: number): DraftState {
+  const pick: DraftPick = { pickNumber: state.currentPick, teamSlot, playerId };
+  return { ...state, picks: [...state.picks, pick], currentPick: state.currentPick + 1 };
+}
+
+/** Pure: pops the most recent `DraftPick` and decrements `currentPick`. No-op if there are no picks. */
+export function undoLastPick(state: DraftState): DraftState {
+  if (state.picks.length === 0) return state;
+  return { ...state, picks: state.picks.slice(0, -1), currentPick: state.currentPick - 1 };
+}
+
+/** Derived view: playerIds drafted by a given team slot, in draft order. */
+export function rosterIdsForTeamSlot(picks: DraftPick[], teamSlot: number): string[] {
+  return picks.filter((pick) => pick.teamSlot === teamSlot).map((pick) => pick.playerId);
+}
+
+export interface LiveDraftStateActions {
+  state: DraftState;
+  /** FR2.1: mark any player as drafted by any team -- always allowed regardless of whose turn it is. */
+  markDrafted: (playerId: string, teamSlot: number) => void;
+  /** FR2.2: pop the most recent pick. */
+  undo: () => void;
+  yourTeamSlot: number;
+  /** Derived from `picks` filtered to `teamSlot === yourTeamSlot`, not separately tracked state. */
+  yourRoster: string[];
+  /** Whether the next `currentPick`'s team slot is yours -- informational only, doesn't gate `markDrafted`. */
+  isYourPick: boolean;
+}
+
+/**
+ * React hook wrapping the pure functions above + localStorage persistence,
+ * matching `draftConfig.ts`'s `useDraftConfig` pattern. `config.pickSlot`
+ * seeds `DraftState.pickSlot` on first load and stays synced to it -- safe
+ * because `DraftConfigForm` blocks editing `pickSlot` entirely once
+ * `liveDraftState` has picks (FR2.5), so this sync is a no-op by the time it
+ * would matter.
+ */
+export function useLiveDraftState(config: DraftConfig): LiveDraftStateActions {
+  const [state, setState] = useState<DraftState>(() => getLiveDraftState(config.pickSlot));
+
+  // FR2.5: auto-save to localStorage on every change. A plain effect writing
+  // to an external system (not a setState-in-effect), so it runs after every
+  // render where `state` changed, covering markDrafted/undo/the pickSlot sync
+  // below in one place.
+  useEffect(() => {
+    setLiveDraftState(state);
+  }, [state]);
+
+  // Keeps DraftState.pickSlot synced to DraftConfig.pickSlot while it's still
+  // editable (before any picks exist -- see DraftConfigForm's FR2.5 lock).
+  // Adjusted during render rather than via a setState-in-effect -- React's
+  // documented pattern for "sync a piece of state to a changed prop"
+  // (react.dev/learn/you-might-not-need-an-effect).
+  const [syncedPickSlot, setSyncedPickSlot] = useState(config.pickSlot);
+  if (config.pickSlot !== syncedPickSlot) {
+    setSyncedPickSlot(config.pickSlot);
+    setState((prev) =>
+      prev.pickSlot === config.pickSlot ? prev : { ...prev, pickSlot: config.pickSlot },
+    );
+  }
+
+  const markDrafted = useCallback((playerId: string, teamSlot: number) => {
+    setState((prev) => addPick(prev, playerId, teamSlot));
+  }, []);
+
+  const undo = useCallback(() => {
+    setState((prev) => undoLastPick(prev));
+  }, []);
+
+  const yourTeamSlot = state.pickSlot;
+  const yourRoster = rosterIdsForTeamSlot(state.picks, yourTeamSlot);
+  const isYourPick = pickNumberToTeamSlot(state.currentPick, config.teamCount) === yourTeamSlot;
+
+  return { state, markDrafted, undo, yourTeamSlot, yourRoster, isYourPick };
+}

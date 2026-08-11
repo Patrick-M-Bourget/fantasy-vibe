@@ -566,7 +566,10 @@ async function main() {
     return { 8: emptyFormats(), 10: emptyFormats(), 12: emptyFormats(), 14: emptyFormats() };
   }
 
-  const adpByPlayer = new Map<string, Record<SupportedTeamCount, Record<ScoringType, number | null>>>();
+  const adpByPlayer = new Map<
+    string,
+    Record<SupportedTeamCount, Record<ScoringType, number | null>>
+  >();
   for (const p of universe) {
     adpByPlayer.set(p.sleeperId, emptyAdpRecord());
   }
