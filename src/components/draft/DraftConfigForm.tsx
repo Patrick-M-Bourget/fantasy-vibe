@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { useDraftConfig } from "@/lib/draftConfig";
+import {
+  getCachedSleeperPlayerStatus,
+  getSleeperPlayerCache,
+  refreshSleeperPlayerCache,
+} from "@/lib/sleeper";
+import type { RefreshDataMeta, RosterSlots, ScoringType, SleeperPlayerCache } from "@/lib/types";
+
+/**
+ * FR1.1 -- single-page draft config form (not a wizard): team count, pick
+ * slot, scoring type always visible; roster construction collapsed by
+ * default. Also surfaces FR1.5's two data-freshness lines.
+ */
+
+const TEAM_COUNT_OPTIONS = Array.from({ length: 7 }, (_, i) => i + 8); // 8..14
+
+const SCORING_OPTIONS: { value: ScoringType; label: string }[] = [
+  { value: "standard", label: "Standard" },
+  { value: "half-ppr", label: "Half-PPR" },
+  { value: "ppr", label: "PPR" },
+];
+
+const ROSTER_SLOT_FIELDS: { key: keyof RosterSlots; label: string }[] = [
+  { key: "QB", label: "QB" },
+  { key: "RB", label: "RB" },
+  { key: "WR", label: "WR" },
+  { key: "TE", label: "TE" },
+  { key: "FLEX", label: "FLEX" },
+  { key: "DST", label: "DST" },
+  { key: "K", label: "K" },
+  { key: "BENCH", label: "Bench" },
+];
+
+/**
+ * Loaded via `import.meta.glob` rather than a static `import` so this page
+ * doesn't crash -- or fail typecheck -- if `refresh-data.ts` (built
+ * concurrently by a different agent) hasn't produced `src/data/meta.json`
+ * yet. Zero matches resolves to an empty object either way, at both dev and
+ * build time, so there's nothing to catch.
+ */
+const metaModules = import.meta.glob("../../data/meta.json", { eager: true }) as Record<
+  string,
+  { default: RefreshDataMeta }
+>;
+const generatedMeta: RefreshDataMeta | null = Object.values(metaModules)[0]?.default ?? null;
+
+function formatTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString();
+}
+
+export function DraftConfigForm() {
+  const [config, setConfig] = useDraftConfig();
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const [sleeperCache, setSleeperCache] = useState<SleeperPlayerCache | null>(() =>
+    getCachedSleeperPlayerStatus(),
+  );
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+
+  // Runs the app's normal "fetch only if missing/stale" check on mount --
+  // matches the manual dev-server verification in IMPLEMENTATION_PLAN.md
+  // ("load twice in a row -> second load reads from localStorage").
+  useEffect(() => {
+    let cancelled = false;
+    getSleeperPlayerCache()
+      .then((cache) => {
+        if (!cancelled) setSleeperCache(cache);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setRefreshError(err instanceof Error ? err.message : "Failed to load player status.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleTeamCountChange = useCallback(
+    (value: string) => {
+      const teamCount = Number.parseInt(value, 10);
+      setConfig({
+        ...config,
+        teamCount,
+        // Keep pick slot valid live as team count shrinks below it.
+        pickSlot: Math.min(config.pickSlot, teamCount),
+      });
+    },
+    [config, setConfig],
+  );
+
+  const handlePickSlotChange = useCallback(
+    (value: string) => {
+      setConfig({ ...config, pickSlot: Number.parseInt(value, 10) });
+    },
+    [config, setConfig],
+  );
+
+  const handleScoringTypeChange = useCallback(
+    (value: string) => {
+      setConfig({ ...config, scoringType: value as ScoringType });
+    },
+    [config, setConfig],
+  );
+
+  const handleRosterSlotChange = useCallback(
+    (key: keyof RosterSlots, value: string) => {
+      const parsed = Number.parseInt(value, 10);
+      const count = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      setConfig({ ...config, rosterSlots: { ...config.rosterSlots, [key]: count } });
+    },
+    [config, setConfig],
+  );
+
+  const handleRefreshNow = useCallback(() => {
+    setRefreshing(true);
+    setRefreshError(null);
+    refreshSleeperPlayerCache()
+      .then((cache) => setSleeperCache(cache))
+      .catch((err: unknown) => {
+        setRefreshError(err instanceof Error ? err.message : "Refresh failed.");
+      })
+      .finally(() => setRefreshing(false));
+  }, []);
+
+  const pickSlotOptions = Array.from({ length: config.teamCount }, (_, i) => i + 1);
+
+  return (
+    <div className="max-w-2xl space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Draft settings</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="team-count">Number of teams</Label>
+              <Select value={String(config.teamCount)} onValueChange={handleTeamCountChange}>
+                <SelectTrigger id="team-count" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TEAM_COUNT_OPTIONS.map((count) => (
+                    <SelectItem key={count} value={String(count)}>
+                      {count}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor="pick-slot">Your pick slot</Label>
+              <Select value={String(config.pickSlot)} onValueChange={handlePickSlotChange}>
+                <SelectTrigger id="pick-slot" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {pickSlotOptions.map((slot) => (
+                    <SelectItem key={slot} value={String(slot)}>
+                      {slot}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-1.5">
+              <Label htmlFor="scoring-type">Scoring type</Label>
+              <Select value={config.scoringType} onValueChange={handleScoringTypeChange}>
+                <SelectTrigger id="scoring-type" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SCORING_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <Separator />
+
+          <div>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-auto px-0 text-label-md leading-label-md tracking-label-md font-label-md"
+              onClick={() => setRosterOpen((open) => !open)}
+              aria-expanded={rosterOpen}
+            >
+              {rosterOpen ? <ChevronUp /> : <ChevronDown />}
+              Roster construction
+            </Button>
+
+            {rosterOpen && (
+              <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                {ROSTER_SLOT_FIELDS.map(({ key, label }) => (
+                  <div key={key} className="grid gap-1.5">
+                    <Label htmlFor={`roster-${key}`}>{label}</Label>
+                    <Input
+                      id={`roster-${key}`}
+                      type="number"
+                      min={0}
+                      value={config.rosterSlots[key]}
+                      onChange={(e) => handleRosterSlotChange(key, e.target.value)}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <p className="text-body-sm leading-body-sm text-muted-foreground">
+            Changes save automatically.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Data freshness</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-body-sm leading-body-sm">
+            Rankings data generated:{" "}
+            {generatedMeta ? (
+              formatTimestamp(generatedMeta.generatedAt)
+            ) : (
+              <span className="text-muted-foreground">
+                Not yet generated -- run <code>npm run refresh-data</code>
+              </span>
+            )}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 text-body-sm leading-body-sm">
+            <span>
+              Player status synced:{" "}
+              {sleeperCache ? (
+                formatTimestamp(sleeperCache.fetchedAt)
+              ) : (
+                <span className="text-muted-foreground">Not yet synced</span>
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleRefreshNow}
+              disabled={refreshing}
+            >
+              {refreshing ? "Refreshing..." : "Refresh now"}
+            </Button>
+          </div>
+          {refreshError && (
+            <p className="text-body-sm leading-body-sm text-destructive">{refreshError}</p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

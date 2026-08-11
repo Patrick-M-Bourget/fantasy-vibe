@@ -66,6 +66,16 @@ export function AppShell({ children }: { children: ReactNode }) {
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
+          {/* FR1.6 -- FFC attribution, required by their free-use terms. Small
+              and unobtrusive by design: it must not compete with nav above it. */}
+          <a
+            href="https://fantasyfootballcalculator.com/"
+            target="_blank"
+            rel="noreferrer"
+            className="px-2 text-label-sm leading-label-sm tracking-label-sm text-sidebar-foreground/60 hover:text-sidebar-foreground group-data-[collapsible=icon]:hidden"
+          >
+            ADP data via Fantasy Football Calculator
+          </a>
         </SidebarFooter>
       </Sidebar>
       <SidebarInset>

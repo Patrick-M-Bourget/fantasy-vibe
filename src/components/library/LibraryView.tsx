@@ -12,6 +12,66 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DraftConfigForm } from "@/components/draft/DraftConfigForm";
+import { TierBadge } from "@/components/draft/TierBadge";
+import { PlayerRow } from "@/components/draft/PlayerRow";
+import { PlayerBoard } from "@/components/draft/PlayerBoard";
+import type { Player } from "@/lib/types";
+
+const GALLERY_PLAYERS: Player[] = [
+  {
+    id: "g1",
+    name: "Ja'Marr Chase",
+    position: "WR",
+    team: "CIN",
+    byeWeek: 10,
+    injuryStatus: null,
+    adpRank: 1,
+    pointsPerGame: 22.1,
+    vorp: 9.5,
+    valueScore: -1,
+    tier: 1,
+  },
+  {
+    id: "g2",
+    name: "Bijan Robinson",
+    position: "RB",
+    team: "ATL",
+    byeWeek: 5,
+    injuryStatus: null,
+    adpRank: 2,
+    pointsPerGame: 20.8,
+    vorp: 9.1,
+    valueScore: -2,
+    tier: 1,
+  },
+  {
+    id: "g3",
+    name: "Justin Jefferson",
+    position: "WR",
+    team: "MIN",
+    byeWeek: 6,
+    injuryStatus: "Questionable",
+    adpRank: 4,
+    pointsPerGame: 19.2,
+    vorp: 6.4,
+    valueScore: -4,
+    tier: 2,
+  },
+  {
+    id: "g4",
+    name: "Christian McCaffrey",
+    position: "RB",
+    team: "SF",
+    byeWeek: 14,
+    injuryStatus: "Out",
+    adpRank: 5,
+    pointsPerGame: 18.9,
+    vorp: 6.1,
+    valueScore: -5,
+    tier: 2,
+  },
+];
 
 /**
  * Living component gallery -- dev-only, served at /components (not in the sidebar).
@@ -33,8 +93,8 @@ export function LibraryView() {
       <div>
         <h1 className="text-display-lg leading-display-lg font-display-lg">Component Library</h1>
         <p className="mt-2 text-body-md leading-body-md text-muted-foreground">
-          Dev-only gallery of every shared component. Domain components (PlayerBoard, RosterPanel,
-          RecommendationPanel, TierBadge) get their own section here starting in Phase 1.
+          Dev-only gallery of every shared component. `PlayerBoard`, `RosterPanel`, and
+          `RecommendationPanel` get their own sections here once Phase 2/3 build them.
         </p>
       </div>
 
@@ -116,28 +176,27 @@ export function LibraryView() {
         </div>
       </GallerySection>
 
-      <GallerySection title="Tier badges (DESIGN.md color ramp)">
-        {/* Literal class strings only -- Tailwind v4 tree-shakes @theme vars
-            that no scanned class ever references, so an interpolated
-            `var(--color-tier-${tier})` silently drops the variable entirely. */}
-        <span className="rounded-base bg-tier-1 px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm text-background">
-          TIER 1
-        </span>
-        <span className="rounded-base bg-tier-2 px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm text-background">
-          TIER 2
-        </span>
-        <span className="rounded-base bg-tier-3 px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm text-background">
-          TIER 3
-        </span>
-        <span className="rounded-base bg-tier-4 px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm text-background">
-          TIER 4
-        </span>
-        <span className="rounded-base bg-tier-5 px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm text-foreground">
-          TIER 5
-        </span>
-        <span className="rounded-base bg-tier-6 px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm text-foreground">
-          TIER 6
-        </span>
+      <GallerySection title="TierBadge (DESIGN.md color ramp)">
+        {([1, 2, 3, 4, 5, 6] as const).map((tier) => (
+          <TierBadge key={tier} tier={tier} />
+        ))}
+      </GallerySection>
+
+      <GallerySection title="PlayerRow">
+        <div className="w-full">
+          <PlayerRow player={GALLERY_PLAYERS[0]} />
+          <PlayerRow player={GALLERY_PLAYERS[3]} />
+        </div>
+      </GallerySection>
+
+      <GallerySection title="PlayerBoard (the one tiered-board implementation, reused by all 3 modes)">
+        <div className="w-full">
+          <PlayerBoard players={GALLERY_PLAYERS} />
+        </div>
+      </GallerySection>
+
+      <GallerySection title="DraftConfigForm (FR1.1/1.5/1.6)">
+        <DraftConfigForm />
       </GallerySection>
     </div>
   );
