@@ -69,30 +69,57 @@ function computeReplacementValues(
 }
 
 /**
- * Ranks (1 = best) players with a non-null ADP for `scoringType`, ascending by
- * ADP value, read from the team-count bucket nearest `config.teamCount` --
- * ADP genuinely varies by league size, so a 10-team draft reads 10-team ADP,
- * not a fixed baseline (see SupportedTeamCount in types.ts).
+ * Reads each player's ADP value (not yet ranked) for `scoringType`, from the
+ * team-count bucket nearest `config.teamCount` -- ADP genuinely varies by
+ * league size, so a 10-team draft reads 10-team ADP, not a fixed baseline
+ * (see SupportedTeamCount in types.ts).
  */
-function computeAdpRanks(records: StaticPlayerRecord[], config: DraftConfig): Map<string, number> {
+function computeAdpValues(records: StaticPlayerRecord[], config: DraftConfig): Map<string, number> {
   const teamCountBucket = snapToSupportedTeamCount(config.teamCount);
-  const adpOf = (record: StaticPlayerRecord) => record.adp[teamCountBucket][config.scoringType];
+  const adpById = new Map<string, number>();
+  for (const record of records) {
+    const value = record.adp[teamCountBucket][config.scoringType];
+    if (value !== null) adpById.set(record.id, value);
+  }
+  return adpById;
+}
 
-  const ranked = records
-    .filter((record) => adpOf(record) !== null)
-    .sort((a, b) => (adpOf(a) as number) - (adpOf(b) as number));
-
+/** Ranks (1 = best) players ascending by ADP value -- for display (Player.adpRank) only. */
+function computeAdpRanks(adpById: Map<string, number>): Map<string, number> {
+  const ranked = [...adpById.entries()].sort((a, b) => a[1] - b[1]);
   const adpRankById = new Map<string, number>();
-  ranked.forEach((record, index) => adpRankById.set(record.id, index + 1));
+  ranked.forEach(([id], index) => adpRankById.set(id, index + 1));
   return adpRankById;
 }
 
-/** Ranks (1 = best) players by VORP descending, across all positions combined. */
-function computeVorpRanks(vorpById: Map<string, number>): Map<string, number> {
-  const ranked = [...vorpById.entries()].sort((a, b) => b[1] - a[1]);
-  const vorpRankById = new Map<string, number>();
-  ranked.forEach(([id], index) => vorpRankById.set(id, index + 1));
-  return vorpRankById;
+/**
+ * Standardizes a set of values to z-scores (mean 0, stddev 1) -- population
+ * stddev, since we have the full population of eligible players, not a
+ * sample. A zero-variance population (e.g. a single-player pool) maps every
+ * value to 0 -- no relative differentiation is possible or meaningful there.
+ *
+ * This exists because VORP (points) and ADP (draft-slot number, inverted --
+ * lower is better) are different units on different scales. Blending them by
+ * RANK POSITION instead of by standardized value was the bug found testing
+ * this against real data: rank positions are always exactly 1 apart by
+ * construction, so every consecutive gap in a rank-blended score comes out
+ * identical (or near-identical) regardless of whether the underlying talent
+ * gap is huge or negligible -- tiering on that signal degenerates to an
+ * arbitrary tie-break (see .agent/memory/lessons.md). Z-scores preserve the
+ * real relative spacing within each metric's own distribution instead.
+ */
+function zScoreMap(values: Map<string, number>, invert = false): Map<string, number> {
+  const nums = [...values.values()];
+  const mean = nums.reduce((sum, v) => sum + v, 0) / nums.length;
+  const variance = nums.reduce((sum, v) => sum + (v - mean) ** 2, 0) / nums.length;
+  const stddev = Math.sqrt(variance);
+
+  const sign = invert ? -1 : 1;
+  const zById = new Map<string, number>();
+  for (const [id, value] of values) {
+    zById.set(id, stddev === 0 ? 0 : (sign * (value - mean)) / stddev);
+  }
+  return zById;
 }
 
 /**
@@ -134,12 +161,13 @@ function assignTiers(count: number, boundaries: number[]): number[] {
  * 1. pointsPerGame per player from scoring.ts.
  * 2. VORP per stats-eligible position (QB/RB/WR/TE with non-null pointsPerGame),
  *    against a replacement baseline derived from roster construction x team count.
- * 3. ADP rank among players with a non-null ADP for the configured scoring type,
+ * 3. ADP value among players with a non-null ADP for the configured scoring type,
  *    read from the team-count bucket nearest config.teamCount (8/10/12/14 -- FFC
  *    has no data for the others).
- * 4. Blend: 50/50 vorpRank+adpRank when both exist; 100% adpRank when only ADP
- *    exists (rookies, DST, K, or stats-eligible players unranked in ADP);
- *    excluded entirely when neither exists.
+ * 4. Blend: 50/50 z-scored VORP + z-scored (inverted) ADP when both exist; 100%
+ *    of whichever one exists otherwise (rookies/DST/K/anyone missing one side);
+ *    excluded entirely when neither exists. Z-scores, not rank positions -- see
+ *    zScoreMap's doc comment for why rank-blending breaks tiering.
  * 5. Sort descending by valueScore.
  * 6. Tier via the 5 largest gaps in the sorted valueScore distribution (<=6 tiers).
  */
@@ -167,45 +195,47 @@ export function buildRankings(
     vorpById.set(entry.record.id, entry.pointsPerGame - replacementValue);
   }
 
-  const adpRankById = computeAdpRanks(records, config);
-  const vorpRankById = computeVorpRanks(vorpById);
+  const adpValueById = computeAdpValues(records, config);
+  const adpRankById = computeAdpRanks(adpValueById); // display-only (Player.adpRank)
+  const vorpZById = zScoreMap(vorpById);
+  const adpZById = zScoreMap(adpValueById, /* invert */ true); // lower ADP = better -> higher z
 
   interface Blended {
     entry: PpgEntry;
     vorp: number | null;
     adpRank: number | null;
-    blendedRank: number;
+    valueScore: number;
   }
 
   const blended: Blended[] = [];
   for (const entry of ppgEntries) {
     const id = entry.record.id;
     const vorp = vorpById.get(id) ?? null;
-    const adpRank = adpRankById.get(id) ?? null;
-    const vorpRank = vorpRankById.get(id) ?? null;
+    const vorpZ = vorpZById.get(id) ?? null;
+    const adpZ = adpZById.get(id) ?? null;
 
-    let blendedRank: number;
-    if (vorp !== null && vorpRank !== null && adpRank !== null) {
-      blendedRank = 0.5 * vorpRank + 0.5 * adpRank;
-    } else if (adpRank !== null) {
+    let valueScore: number;
+    if (vorpZ !== null && adpZ !== null) {
+      valueScore = 0.5 * vorpZ + 0.5 * adpZ;
+    } else if (adpZ !== null) {
       // No VORP (rookie/DST/K, or a stats-eligible player unranked in ADP): 100% ADP weight.
-      blendedRank = adpRank;
-    } else if (vorpRank !== null) {
+      valueScore = adpZ;
+    } else if (vorpZ !== null) {
       // Spec gap: a stats-eligible player with VORP but no ADP rank for this format
       // isn't one of the two blend cases the algorithm spells out. Falling back to
       // 100% VORP weight here (symmetric with the ADP-only fallback above) rather than
       // excluding them, since they still have a legitimate stats-based signal to rank on.
-      blendedRank = vorpRank;
+      valueScore = vorpZ;
     } else {
-      continue; // neither vorp nor adpRank -- nothing to rank on, excluded
+      continue; // neither vorp nor adp -- nothing to rank on, excluded
     }
 
-    blended.push({ entry, vorp, adpRank, blendedRank });
+    blended.push({ entry, vorp, adpRank: adpRankById.get(id) ?? null, valueScore });
   }
 
-  blended.sort((a, b) => a.blendedRank - b.blendedRank);
+  blended.sort((a, b) => b.valueScore - a.valueScore);
 
-  const valueScores = blended.map((b) => -b.blendedRank);
+  const valueScores = blended.map((b) => b.valueScore);
   const boundaries = computeTierBoundaries(valueScores);
   const tiers = assignTiers(blended.length, boundaries);
 

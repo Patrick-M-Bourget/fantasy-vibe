@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { ClipboardList, Radio, Swords, Settings } from "lucide-react";
+import { ErrorBoundary } from "@/components/shell/ErrorBoundary";
 import {
   Sidebar,
   SidebarContent,
@@ -82,7 +83,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
         </header>
-        <main className="flex-1 overflow-auto p-6">{children}</main>
+        <main className="flex-1 overflow-auto p-6">
+          {/* Keyed by route so navigating away from a broken page clears the
+              error rather than a stale boundary state following you around. */}
+          <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>
+        </main>
       </SidebarInset>
     </SidebarProvider>
   );

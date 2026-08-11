@@ -53,22 +53,32 @@ function adp(standard: number | null): StaticPlayerRecord["adp"] {
  *   RB1=1, WR1=2, DST1=3, QB1=4, RB2=5, WR2=6, TE1=7, RookieWR=8, K1=9
  * DST1/RookieWR/K1 have empty seasonStats -> pointsPerGame null -> vorp null -> ADP-only fallback.
  *
- * blendedRank = 0.5*vorpRank + 0.5*adpRank when both exist, else the lone rank that exists:
- *   RB1:      0.5*1+0.5*1 = 1.0
- *   WR1:      0.5*2+0.5*2 = 2.0
- *   DST1:     adp-only    = 3.0
- *   QB1:      0.5*3+0.5*4 = 3.5
- *   RB2:      0.5*4+0.5*5 = 4.5
- *   WR2:      0.5*5+0.5*6 = 5.5
- *   TE1:      0.5*6+0.5*7 = 6.5
- *   RookieWR: adp-only    = 8.0
- *   K1:       adp-only    = 9.0
+ * valueScore blends z-scored VORP with z-scored (inverted) ADP -- see zScoreMap's doc
+ * comment in rankings.ts for why z-scores, not rank positions. Exact values below were
+ * computed with a throwaway script (hand-deriving 9-way z-scores reliably by mental math
+ * isn't realistic), not hand-derived -- verify by re-running the same zScoreMap logic
+ * against these vorpById/adpById maps if this fixture ever changes:
+ *   vorpById:  rb1=12, wr1=12, qb1=0, rb2=0, wr2=0, te1=0        (mean 4, stddev sqrt(32))
+ *   adpById:   rb1=1, wr1=2, dst1=3, qb1=4, rb2=5, wr2=6, te1=7, rookie-wr=8, k1=9
+ *                                                                (mean 5, stddev sqrt(60/9))
  *
- * valueScore = -blendedRank, already descending in the order above (no re-sort needed).
- * Consecutive gaps: [1.0, 1.0, 0.5, 1.0, 1.0, 1.0, 1.5, 1.0].
- * The 1.5 gap (between TE1 and RookieWR) is uniquely the largest -- the deliberate cliff between
- * the last stats-backed player and the ADP-only tail (rookie/DST/K). It must always survive into
- * the top-5-boundaries selection since no other gap ties or exceeds it.
+ * valueScore (descending), computed via the formula above:
+ *   rb1:       1.4817034504280309   (vorpZ 1.4142, adpZ 1.5492, avg)
+ *   wr1:       1.28805428311766     (vorpZ 1.4142, adpZ 1.1619, avg)
+ *   dst1:      0.7745966692414834   (adp-only)
+ *   qb1:      -0.15990422328290288  (vorpZ -0.7071, adpZ 0.3873, avg)
+ *   rb2:      -0.35355339059327373  (vorpZ -0.7071, adpZ 0, avg)
+ *   wr2:      -0.5472025579036446   (vorpZ -0.7071, adpZ -0.3873, avg)
+ *   te1:      -0.7408517252140154   (vorpZ -0.7071, adpZ -0.7746, avg)
+ *   rookie-wr:-1.161895003862225    (adp-only)
+ *   k1:       -1.5491933384829668   (adp-only)
+ *
+ * Consecutive gaps: [0.1936, 0.5135, 0.9345, 0.1936, 0.1936, 0.1936, 0.4210, 0.3873].
+ * Top 5 (dst1->qb1 0.9345, wr1->dst1 0.5135, te1->rookieWR 0.4210, rookieWR->k1 0.3873, and
+ * the first of the four tied ~0.1936 gaps, rb1->wr1) land tier boundaries after indices
+ * 0,1,2,6,7 -> tiers [1,2,3,4,4,4,4,5,6]. Six distinct tiers, hitting the cap exactly --
+ * a genuinely useful regression check that z-scoring produces real separation instead of
+ * the uniform rank-integer spacing that caused the original bug (see lessons.md).
  */
 const config: DraftConfig = {
   teamCount: 2,
@@ -193,12 +203,13 @@ describe("buildRankings", () => {
       expect(player?.vorp).toBeNull();
       expect(player?.adpRank).not.toBeNull();
     }
-    // DST1's adpRank (3) drives its blendedRank (3.0) directly -- 100% ADP weight.
+    // DST1's ADP (3rd-best of 9) z-scores to ~0.7746 and drives its valueScore
+    // directly -- 100% ADP weight, no VORP contribution.
     expect(byId.get("dst1")?.adpRank).toBe(3);
-    expect(byId.get("dst1")?.valueScore).toBe(-3);
+    expect(byId.get("dst1")?.valueScore).toBeCloseTo(0.7745966692414834, 10);
   });
 
-  it("sorts best-to-worst by valueScore, matching the hand-computed blend", () => {
+  it("sorts best-to-worst by valueScore, matching the hand-computed z-score blend", () => {
     expect(players.map((p) => p.id)).toEqual([
       "rb1",
       "wr1",
@@ -210,18 +221,30 @@ describe("buildRankings", () => {
       "rookie-wr",
       "k1",
     ]);
-    expect(players.map((p) => p.valueScore)).toEqual([-1, -2, -3, -3.5, -4.5, -5.5, -6.5, -8, -9]);
+    const expected = [
+      1.4817034504280309, 1.28805428311766, 0.7745966692414834, -0.15990422328290288,
+      -0.35355339059327373, -0.5472025579036446, -0.7408517252140154, -1.161895003862225,
+      -1.5491933384829668,
+    ];
+    players.forEach((p, i) => expect(p.valueScore).toBeCloseTo(expected[i], 10));
   });
 
-  it("places a tier boundary exactly at the deliberate 1.5 gap (TE1 -> RookieWR)", () => {
-    const te1 = byId.get("te1");
-    const rookieWr = byId.get("rookie-wr");
-    expect(te1?.tier).toBeDefined();
-    expect(rookieWr?.tier).toBeDefined();
-    // The 1.5 gap is uniquely the largest in the distribution, so it must survive
-    // into the top-5 boundary selection and separate these two into different tiers,
-    // with the better player (TE1) landing in the earlier (lower-numbered) tier.
-    expect(te1!.tier).toBeLessThan(rookieWr!.tier);
+  it("places tier boundaries at the real z-score cliffs, not uniform rank spacing", () => {
+    // This is the regression test for the bug found testing against real data: blending
+    // RANK positions (always exactly 1 apart) made every gap look the same size, so
+    // "top 5 gaps" degenerated into an arbitrary tie-break instead of finding real cliffs.
+    // With z-scored values, the genuinely large dst1->qb1 gap (0.9345, more than 4x the
+    // four ~0.19 gaps elsewhere) must survive into the boundary selection.
+    expect(byId.get("rb1")?.tier).toBe(1);
+    expect(byId.get("wr1")?.tier).toBe(2);
+    expect(byId.get("dst1")?.tier).toBe(3);
+    // qb1/rb2/wr2/te1 form the tight middle cluster (~0.19 gaps) -- same tier.
+    expect(byId.get("qb1")?.tier).toBe(4);
+    expect(byId.get("rb2")?.tier).toBe(4);
+    expect(byId.get("wr2")?.tier).toBe(4);
+    expect(byId.get("te1")?.tier).toBe(4);
+    expect(byId.get("rookie-wr")?.tier).toBe(5);
+    expect(byId.get("k1")?.tier).toBe(6);
   });
 
   it("never produces more than 6 tiers", () => {
