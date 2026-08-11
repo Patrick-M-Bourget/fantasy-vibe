@@ -175,26 +175,28 @@ export function PlayerBoard({
        * showing through once this is pinned.
        */}
       <div className="sticky top-0 z-10 space-y-2 bg-background pt-4 pb-2">
-        <Input
-          type="text"
-          placeholder="Search players..."
-          value={nameQuery}
-          onChange={(e) => setNameQuery(e.target.value)}
-          className="max-w-64"
-          aria-label="Search players by name"
-        />
-        <Tabs
-          value={positionFilter}
-          onValueChange={(v) => setPositionFilter(v as Position | "ALL")}
-        >
-          <TabsList>
-            {POSITION_FILTERS.map((position) => (
-              <TabsTrigger key={position} value={position}>
-                {position === "ALL" ? "All" : position}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap items-center gap-3">
+          <Input
+            type="text"
+            placeholder="Search players..."
+            value={nameQuery}
+            onChange={(e) => setNameQuery(e.target.value)}
+            className="max-w-64"
+            aria-label="Search players by name"
+          />
+          <Tabs
+            value={positionFilter}
+            onValueChange={(v) => setPositionFilter(v as Position | "ALL")}
+          >
+            <TabsList>
+              {POSITION_FILTERS.map((position) => (
+                <TabsTrigger key={position} value={position}>
+                  {position === "ALL" ? "All" : position}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        </div>
         {tierGroups.length > 0 && (
           <PlayerRowHeader
             sortColumn={sortColumn}

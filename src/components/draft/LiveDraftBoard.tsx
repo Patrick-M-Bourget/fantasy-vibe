@@ -24,11 +24,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useDraftConfig } from "@/lib/draftConfig";
-import { pickNumberToRound, pickNumberToTeamSlot, useLiveDraftState } from "@/lib/draftState";
+import type { LiveDraftStateActions } from "@/lib/draftState";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
-import type { Player, SleeperPlayerStatus, StaticPlayerRecord } from "@/lib/types";
+import type { DraftConfig, Player, SleeperPlayerStatus, StaticPlayerRecord } from "@/lib/types";
 
 /**
  * Loaded via `import.meta.glob` rather than a static `import`, same pattern
@@ -43,18 +42,35 @@ const playerModules = import.meta.glob("../../data/players.json", { eager: true 
 const staticPlayers: StaticPlayerRecord[] = Object.values(playerModules)[0]?.default ?? [];
 
 /**
- * Phase 2 composition (FR2.1-FR2.5): loads config + static/live player data
- * + rankings the same way CheatSheet does, then layers `draftState.ts`'s
- * pick-tracking on top. Two-column layout per PRD.md's wireframe --
- * `PlayerBoard` (available players) on the left, `RosterPanel` +
- * `RecommendationPanel` stacked in a right sidebar.
+ * Phase 2 composition (FR2.1-FR2.5): loads static/live player data + rankings
+ * the same way CheatSheet does, then layers `draftState.ts`'s pick-tracking
+ * on top. Two-column layout per PRD.md's wireframe -- `PlayerBoard`
+ * (available players) on the left, `RosterPanel` + `RecommendationPanel`
+ * stacked in a right sidebar.
+ *
+ * `config`/`state`/etc. are props, not this component's own hook calls --
+ * LiveDraftPage owns `useDraftConfig`/`useLiveDraftState` so the "Round X,
+ * Pick Y" status can live next to the page title instead of buried in this
+ * board's toolbar, with exactly one DraftState instance (not two independent
+ * copies that could drift out of sync with each other).
  */
-export function LiveDraftBoard() {
-  const [config] = useDraftConfig();
+export function LiveDraftBoard({
+  config,
+  state,
+  markDrafted,
+  undo,
+  reset,
+  yourTeamSlot,
+  yourRoster,
+  onTheClock,
+}: Pick<
+  LiveDraftStateActions,
+  "state" | "markDrafted" | "undo" | "reset" | "yourTeamSlot" | "yourRoster"
+> & {
+  config: DraftConfig;
+  onTheClock: number;
+}) {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
-  const { state, markDrafted, undo, reset, yourTeamSlot, yourRoster } = useLiveDraftState(config);
-  const onTheClock = pickNumberToTeamSlot(state.currentPick, config.teamCount);
-  const currentRound = pickNumberToRound(state.currentPick, config.teamCount);
 
   // Which team slot the next marked-drafted player is attributed to -- FR2.1
   // is "mark any player as drafted by anyone," so this is a plain select,
@@ -121,117 +137,119 @@ export function LiveDraftBoard() {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="mark-as-team">Mark next pick as</Label>
-            <Select
-              value={String(pickingTeamSlot)}
-              onValueChange={(v) => setPickingTeamSlot(Number.parseInt(v, 10))}
-            >
-              <SelectTrigger id="mark-as-team" className="w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {teamSlotOptions.map((slot) => (
-                  <SelectItem key={slot} value={String(slot)}>
-                    {slot === yourTeamSlot ? `Team ${slot} (you)` : `Team ${slot}`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <p className="rounded-lg border bg-card px-3 py-1.5 text-body-sm leading-body-sm text-muted-foreground">
-            Round {currentRound}, Pick {state.currentPick} -- on the clock: Team {onTheClock}
-            {onTheClock === yourTeamSlot ? " (you)" : ""}
-          </p>
-
-          <div className="flex items-center gap-1.5">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={undo}
-              disabled={state.picks.length === 0}
-            >
-              Undo last pick
-            </Button>
-
-            {/*
-             * Discreet icon, not a labeled button -- restarting a draft is
-             * rare and destructive (wipes every pick), so it shouldn't read
-             * as equally weighted with "Undo last pick" in the same row.
-             * AlertDialog gates the actual reset behind a confirm step.
-             */}
-            <AlertDialog>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <AlertDialogTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      disabled={state.picks.length === 0}
-                      aria-label="Reset draft"
-                    >
-                      <RotateCcw />
-                    </Button>
-                  </AlertDialogTrigger>
-                </TooltipTrigger>
-                <TooltipContent>Reset draft</TooltipContent>
-              </Tooltip>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Reset this draft?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This clears every pick and restarts at pick 1. It can't be undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction variant="destructive" onClick={reset}>
-                    Reset draft
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
+    <div className="space-y-4">
+      {/*
+       * Full width, above the two-column grid -- previously lived inside the
+       * left column, which put the right sidebar's top (aligned to the grid
+       * row) level with this toolbar instead of with PlayerBoard. Moving it
+       * out makes PlayerBoard and the sidebar the grid's only two children,
+       * so their tops line up with each other automatically.
+       */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="grid gap-1.5">
+          <Label htmlFor="mark-as-team">Mark next pick as</Label>
+          <Select
+            value={String(pickingTeamSlot)}
+            onValueChange={(v) => setPickingTeamSlot(Number.parseInt(v, 10))}
+          >
+            <SelectTrigger id="mark-as-team" className="w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {teamSlotOptions.map((slot) => (
+                <SelectItem key={slot} value={String(slot)}>
+                  {slot === yourTeamSlot ? `Team ${slot} (you)` : `Team ${slot}`}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={undo}
+            disabled={state.picks.length === 0}
+          >
+            Undo last pick
+          </Button>
+
+          {/*
+           * Discreet icon, not a labeled button -- restarting a draft is
+           * rare and destructive (wipes every pick), so it shouldn't read
+           * as equally weighted with "Undo last pick" in the same row.
+           * AlertDialog gates the actual reset behind a confirm step.
+           */}
+          <AlertDialog>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    disabled={state.picks.length === 0}
+                    aria-label="Reset draft"
+                  >
+                    <RotateCcw />
+                  </Button>
+                </AlertDialogTrigger>
+              </TooltipTrigger>
+              <TooltipContent>Reset draft</TooltipContent>
+            </Tooltip>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Reset this draft?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This clears every pick and restarts at pick 1. It can't be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={reset}>
+                  Reset draft
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <PlayerBoard
           players={availablePlayers}
           onSelect={handleSelect}
           recommendations={recommendations}
         />
-      </div>
 
-      {/*
-       * Sticky, not just static -- the left column (PlayerBoard) is much
-       * taller than the viewport on a long board, so without this the
-       * roster/recommendations would scroll away entirely while scanning
-       * available players. Both panels are short and bounded (RosterPanel
-       * is one compact row per roster slot, ~8 rows max), so no max-height/
-       * overflow handling is needed -- they comfortably fit under a normal
-       * viewport on their own. top-0 is safe here for the same structural
-       * reason PlayerBoard's sticky bar is: main carries zero padding of
-       * its own (see AppShell.tsx), so there's no ancestor padding gap for
-       * scrolled content to show through above it. Deliberately NOT
-       * height-constrained to its own content (no align-self:start/h-fit):
-       * a sticky element can't stay pinned past the bottom of its own
-       * containing block, so this needs to stay stretched to the full grid
-       * row height (PlayerBoard's height, via the default align-items:
-       * stretch) to have "room" to stay pinned for the whole scroll --
-       * shrinking it to content height would make it unstick and scroll
-       * away after its own ~700px, long before the board does.
-       */}
-      <div className="sticky top-0 space-y-6">
-        <RosterPanel
-          players={rankedPlayers}
-          draftedIds={yourRoster}
-          rosterSlots={config.rosterSlots}
-        />
-        <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
+        {/*
+         * Sticky, not just static -- the left column (PlayerBoard) is much
+         * taller than the viewport on a long board, so without this the
+         * roster/recommendations would scroll away entirely while scanning
+         * available players. Both panels are short and bounded (RosterPanel
+         * is one compact row per roster slot, ~8 rows max), so no max-height/
+         * overflow handling is needed -- they comfortably fit under a normal
+         * viewport on their own. top-0 is safe here for the same structural
+         * reason PlayerBoard's sticky bar is: main carries zero padding of
+         * its own (see AppShell.tsx), so there's no ancestor padding gap for
+         * scrolled content to show through above it. Deliberately NOT
+         * height-constrained to its own content (no align-self:start/h-fit):
+         * a sticky element can't stay pinned past the bottom of its own
+         * containing block, so this needs to stay stretched to the full grid
+         * row height (PlayerBoard's height, via the default align-items:
+         * stretch) to have "room" to stay pinned for the whole scroll --
+         * shrinking it to content height would make it unstick and scroll
+         * away after its own ~700px, long before the board does.
+         */}
+        <div className="sticky top-0 space-y-6">
+          <RosterPanel
+            players={rankedPlayers}
+            draftedIds={yourRoster}
+            rosterSlots={config.rosterSlots}
+          />
+          <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
+        </div>
       </div>
     </div>
   );
