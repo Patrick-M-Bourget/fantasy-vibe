@@ -123,10 +123,9 @@ export interface LiveDraftStateActions {
 /**
  * React hook wrapping the pure functions above + localStorage persistence,
  * matching `draftConfig.ts`'s `useDraftConfig` pattern. `config.pickSlot`
- * seeds `DraftState.pickSlot` on first load and stays synced to it -- safe
- * because `DraftConfigForm` blocks editing `pickSlot` entirely once
- * `liveDraftState` has picks (FR2.5), so this sync is a no-op by the time it
- * would matter.
+ * seeds `DraftState.pickSlot` on first load and stays synced to it while no
+ * picks exist -- once `liveDraftState` has picks, `DraftConfigForm` blocks
+ * editing `pickSlot` entirely (FR2.5), so the sync becomes a no-op by then.
  */
 export function useLiveDraftState(config: DraftConfig): LiveDraftStateActions {
   const [state, setState] = useState<DraftState>(() => getLiveDraftState(config.pickSlot));
@@ -139,17 +138,19 @@ export function useLiveDraftState(config: DraftConfig): LiveDraftStateActions {
     setLiveDraftState(state);
   }, [state]);
 
-  // Keeps DraftState.pickSlot synced to DraftConfig.pickSlot while it's still
-  // editable (before any picks exist -- see DraftConfigForm's FR2.5 lock).
-  // Adjusted during render rather than via a setState-in-effect -- React's
-  // documented pattern for "sync a piece of state to a changed prop"
-  // (react.dev/learn/you-might-not-need-an-effect).
-  const [syncedPickSlot, setSyncedPickSlot] = useState(config.pickSlot);
-  if (config.pickSlot !== syncedPickSlot) {
-    setSyncedPickSlot(config.pickSlot);
-    setState((prev) =>
-      prev.pickSlot === config.pickSlot ? prev : { ...prev, pickSlot: config.pickSlot },
-    );
+  // Keeps DraftState.pickSlot synced to DraftConfig.pickSlot while no picks
+  // exist yet -- compared directly against `state.pickSlot` every render
+  // (not "did config.pickSlot change since last render"), so this also
+  // catches the case where Config was edited on a *different page* (Config
+  // and Live Draft are different routes -- this hook fully unmounts while
+  // on /config) and this component then mounts fresh, loading whatever
+  // pickSlot happened to already be in localStorage from an earlier empty
+  // session. A "did the prop change" comparison initialized from the
+  // current config would miss that entirely, since on a fresh mount it
+  // trivially matches the current config from the start -- the bug this
+  // replaces. Adjusted during render, not a setState-in-effect.
+  if (state.picks.length === 0 && state.pickSlot !== config.pickSlot) {
+    setState((prev) => ({ ...prev, pickSlot: config.pickSlot }));
   }
 
   const markDrafted = useCallback((playerId: string, teamSlot: number) => {

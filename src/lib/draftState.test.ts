@@ -1,3 +1,4 @@
+import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   addPick,
@@ -8,7 +9,18 @@ import {
   rosterIdsForTeamSlot,
   setLiveDraftState,
   undoLastPick,
+  useLiveDraftState,
 } from "@/lib/draftState";
+import type { DraftConfig } from "@/lib/types";
+
+function config(pickSlot: number): DraftConfig {
+  return {
+    teamCount: 12,
+    pickSlot,
+    scoringType: "ppr",
+    rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
+  };
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -118,5 +130,39 @@ describe("localStorage round trip", () => {
 
     setLiveDraftState(addPick(createEmptyDraftState(4), "player-a", 4));
     expect(hasLiveDraftPicks()).toBe(true);
+  });
+});
+
+describe("useLiveDraftState -- pickSlot sync across remounts (regression)", () => {
+  // The actual bug: Config and Live Draft are different routes, so this
+  // hook fully unmounts while the user edits pickSlot on /config. On
+  // remount it loads whatever was already in localStorage from an earlier
+  // empty session -- if the sync check only compared "did config.pickSlot
+  // change since last render" (initialized from the *current* config on
+  // mount), it would trivially see no change and never notice the loaded
+  // state's pickSlot was stale. Reproduces that exact sequence: persist an
+  // empty state at pickSlot 1 (simulating an earlier visit), then mount the
+  // hook fresh with a *different* config.pickSlot (simulating the user
+  // having since changed it on the Config page).
+  it("adopts the current config.pickSlot on a fresh mount, even if a stale empty state was already persisted", () => {
+    setLiveDraftState(createEmptyDraftState(1));
+
+    const { result } = renderHook(() => useLiveDraftState(config(5)));
+
+    expect(result.current.state.pickSlot).toBe(5);
+    expect(result.current.yourTeamSlot).toBe(5);
+  });
+
+  it("does NOT override pickSlot once picks exist -- the FR2.5 lock's other half", () => {
+    setLiveDraftState(addPick(createEmptyDraftState(1), "player-a", 1));
+
+    const { result } = renderHook(() => useLiveDraftState(config(5)));
+
+    // A real draft is in progress at pickSlot 1 -- DraftConfigForm blocks
+    // editing config.pickSlot once picks exist, but this hook shouldn't
+    // trust that alone; it must not silently reattribute an in-progress
+    // draft's picks to a different team even if config disagrees.
+    expect(result.current.state.pickSlot).toBe(1);
+    expect(result.current.yourTeamSlot).toBe(1);
   });
 });
