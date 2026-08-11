@@ -300,3 +300,41 @@ wrong the first time: no live browser/visual check was possible in this
 session when the fix was made, only static code review -- treat any
 non-trivial layout change built without one as unverified until the user
 (or a real render) confirms it.
+
+## 2026-08-11 — `.claude/worktrees/` isn't gitignored, so a concurrent worktree gets scanned recursively
+
+Dispatched a review agent with `isolation: "worktree"` while finishing
+Phase 3. Its worktree lands at `.claude/worktrees/<name>/` -- physically
+_inside_ this repo's directory tree. Running `npx eslint .` or
+`npx vitest run` from the main checkout while that worktree existed
+started throwing `Parsing error: No tsconfigRootDir was set, and multiple
+candidate TSConfigRootDirs are present` (eslint saw two `tsconfig.json`
+files -- this repo's and the worktree's own full copy of it -- and
+couldn't pick one), and vitest's test count jumped (it picked up the
+worktree's duplicate copies of every `*.test.ts` file that existed at the
+time the worktree branched, running each test twice).
+
+**Why:** neither `.gitignore` nor `eslint.config.js`'s `ignores` nor
+`vite.config.ts`'s `test.exclude` had ever needed to account for
+`.claude/` before -- this repo had never run a `isolation: "worktree"`
+agent while also running its own verification commands from the main
+checkout. Both tools default to scanning everything under the working
+directory except what's explicitly excluded, so a worktree nested inside
+the repo is just... more source files to them, indistinguishable from
+real ones.
+
+**Fix:** added `.claude/worktrees` to `.gitignore`, `.claude/**` to
+`eslint.config.js`'s `ignores`, and `.claude/**` to `vite.config.ts`'s
+`test.exclude` (spread over `configDefaults.exclude` so the normal
+`node_modules`/`dist`/etc. exclusions aren't lost). All three needed the
+fix independently -- gitignore alone doesn't stop eslint or vitest from
+scanning a directory; each tool has its own ignore mechanism.
+
+**How to apply:** this is a one-time repo-level fix, already shipped --
+nothing to do differently going forward, this note just explains why
+`tsc`/`eslint`/`vitest` might have looked broken if you're reading this
+while investigating a similar-looking failure in an OLDER commit, or in a
+repo that hasn't picked up this fix yet. If a fresh project ever shows
+"multiple candidate TSConfigRootDirs" or a suspiciously-doubled test count
+while a background agent is running, check for an unexcluded
+`.claude/worktrees/` before assuming the code itself is broken.
