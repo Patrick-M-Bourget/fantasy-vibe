@@ -11,7 +11,7 @@ See `PRD.md` for context, goals, non-goals, data sources, and UI layouts.
 
 Two real Tailwind v4 gotchas were hit and fixed building this phase — see `.agent/memory/lessons.md` before touching any dynamic class name or adding a new typography role.
 
-## Phase 1 — Foundation + Cheat Sheet
+## Phase 1 — Foundation + Cheat Sheet — done
 
 **FR1.1 — Initial configuration screen** (`DraftConfigForm`, built from shadcn `card`/`select`/`input`/`label`/`button`)
 
@@ -61,7 +61,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 
 **FR1.6 — FFC attribution** — a small credit line ("ADP data via Fantasy Football Calculator", linked) in the app footer/about area. Required by FFC's free-use terms.
 
-## Phase 2 — Live Draft Copilot
+## Phase 2 — Live Draft Copilot — done
 
 - **FR2.1** Manual pick tracking: search-and-mark any player as drafted by anyone (via `PlayerBoard`'s `onSelect`), works with any real-world draft platform. Marking appends a `DraftPick` to `DraftState.picks`.
 - **FR2.2** Undo: a visible "undo last pick" action pops the most recent `DraftPick`.
