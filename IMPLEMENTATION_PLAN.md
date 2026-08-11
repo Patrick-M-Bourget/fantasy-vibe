@@ -22,14 +22,23 @@ Two real Tailwind v4 gotchas were hit and fixed building this phase — see `.ag
 **FR1.2 — Data layer**
 
 - `scripts/refresh-data.ts` fetches, joins, and aggregates — it does not just download and dump:
-  1. Fetch the DynastyProcess ID crosswalk, FFC ADP (all three scoring types — snapping to the nearest team count FFC actually supports if the configured count isn't one of them, e.g. 9/11/13-team leagues), and nflverse weekly stats + schedules.
+  1. Fetch the DynastyProcess ID crosswalk, FFC ADP (all three scoring types **× all four supported team-count buckets — 8/10/12/14, verified live, snapping any configured count outside that set to its nearest bucket** — 12 fetches total, sequential/paced, not concurrent), and nflverse weekly stats + schedules.
   2. Join Sleeper↔nflverse via the crosswalk's `sleeper_id`/`gsis_id`; join FFC ADP by normalized name+position+team (with a small manual override file, `src/data/id-overrides.json`, for known mismatches found during testing).
   3. **Aggregate weekly stats down to per-season, per-game-average stat totals** before writing JSON — not raw weekly rows. Two reasons: (a) shipping 17-weeks × 2-seasons × ~600 players of raw rows to a static browser bundle is unnecessarily heavy for a client-only app, and (b) points-per-game is _already_ games-missed-adjusted, which resolves what "games played adjustment" means without extra logic.
   4. Derive bye weeks from the schedule data, keyed to each player's current team.
-  5. Filter to the fantasy-relevant player universe (skill positions + DST/K, active roster) rather than shipping ~2,500 NFL players including practice-squad names nobody will draft.
+  5. Filter to the fantasy-relevant player universe — see "Player universe boundary" below. This replaces an earlier vaguer "active roster" filter that let ~2,300 long-retired players through (Sleeper's own `active`/`status` fields don't reliably flag them retired).
   6. Log a summary on every run: players matched per source, unmatched ADP entries, unmatched crosswalk entries — so a broken join is visible immediately, not discovered mid-draft.
   7. Season is derived at runtime from Sleeper's `state/nfl` endpoint, never hardcoded — this is what actually makes the tool "reusable every season" rather than needing a code change each year.
 - `src/lib/sleeper.ts`: fetches the player DB **once per 24h (or on manual refresh)** — matching Sleeper's own documented policy — immediately filters to the fantasy-relevant set + the 4 fields actually used, and caches that filtered result in `localStorage` (`sleeperPlayerCache`) with a `fetchedAt` timestamp. Used to enrich the static snapshot with current team/injury-status at runtime (not bye week). Season/week state (`state/nfl`) is a tiny endpoint fetched live with no caching concern.
+
+**Player universe boundary** (decided explicitly, not left as an ad-hoc filter):
+
+1. **Position**: one of QB/RB/WR/TE/DST/K. Everything else (OL/DL/LB/DB, other sports, etc.) is dropped at the Sleeper-universe-selection step.
+2. **Relevance**: keep a player if `seasonStats.length > 0` (real production in the lookback window) **OR** `adp[bucket][format]` is non-null for **at least one** of the 12 team-count/scoring-format combinations. Drop otherwise — this is what actually removes the retired-player noise (no current-season stats, not in anyone's current ADP), while still keeping every rookie (ADP-only, no prior stats by definition) and every real deep-sleeper-with-production case (stats but no current ADP, ranked via `rankings.ts`'s VORP-only fallback).
+3. **No separate Sleeper status/active filter.** One existence-based rule is easier to reason about than two overlapping, partially-redundant heuristics, and Sleeper's status fields were already shown unreliable for exactly this purpose.
+4. **Stats lookback stays at 2 seasons, recency-weighted** (0.7 most-recent / 0.3 older, matching `scoring.ts`'s existing formula) — a checkpoint confirming the original design, not a change.
+
+Expected result: shrinks the universe from ~3,237 (position-filtered only) to roughly ~950 (position + relevance filtered) — the real, rankable fantasy universe.
 
 **FR1.3 — Ranking/tiering engine** (`src/lib/scoring.ts`, `src/lib/rankings.ts`)
 
