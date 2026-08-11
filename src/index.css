@@ -12,44 +12,44 @@
  * `.dark` class, no `prefers-color-scheme` branch, nothing to keep in sync.
  */
 @theme {
-  --color-background: #0d0d0d;
+  --color-background: #000000;
   --color-foreground: #ffffff;
-  --color-card: #1a1a19b8;
+  --color-card: #141414;
   --color-card-foreground: #ffffff;
-  --color-popover: #1a1a19d9;
+  --color-popover: #242424;
   --color-popover-foreground: #ffffff;
-  --color-primary: #c98500;
+  --color-primary: #ff3d84;
   --color-primary-foreground: #0d0d0d;
-  --color-secondary: #202020;
+  --color-secondary: #1a1a1a;
   --color-secondary-foreground: #fafafa;
-  --color-muted: #141414;
-  --color-muted-foreground: #c3c2b7;
+  --color-muted: #0a0a0a;
+  --color-muted-foreground: #9a9a9a;
   --color-accent: #1f1f1f;
   --color-accent-foreground: #fafafa;
-  --color-destructive: #d03b3b;
+  --color-destructive: #cc3a24;
   --color-destructive-foreground: #fafafa;
-  --color-border: #ffffff1a;
-  --color-input: #ffffff26;
-  --color-ring: #c98500;
-  --color-chart-1: #3987e5;
-  --color-chart-2: #d95926;
-  --color-chart-3: #199e70;
-  --color-chart-4: #c98500;
-  --color-chart-5: #d55181;
-  --color-sidebar: #0a0a0acc;
-  --color-sidebar-foreground: #c3c2b7;
-  --color-sidebar-primary: #c98500;
+  --color-border: #ffffff14;
+  --color-input: #ffffff24;
+  --color-ring: #ff3d84;
+  --color-chart-1: #ff3d84;
+  --color-chart-2: #6f9ed1;
+  --color-chart-3: #3da35a;
+  --color-chart-4: #c9a227;
+  --color-chart-5: #8a8a8a;
+  --color-sidebar: #000000;
+  --color-sidebar-foreground: #9a9a9a;
+  --color-sidebar-primary: #ff3d84;
   --color-sidebar-primary-foreground: #0d0d0d;
-  --color-sidebar-accent: #1a1a19;
+  --color-sidebar-accent: #141414;
   --color-sidebar-accent-foreground: #fafafa;
-  --color-sidebar-border: #ffffff1a;
-  --color-sidebar-ring: #c98500;
-  --color-tier-1: #cde2fb;
-  --color-tier-2: #9ec5f4;
-  --color-tier-3: #6da7ec;
-  --color-tier-4: #3987e5;
-  --color-tier-5: #256abf;
-  --color-tier-6: #184f95;
+  --color-sidebar-border: #ffffff14;
+  --color-sidebar-ring: #ff3d84;
+  --color-tier-1: #c7d9ee;
+  --color-tier-2: #a9c3e3;
+  --color-tier-3: #86a9d6;
+  --color-tier-4: #5c8ac4;
+  --color-tier-5: #3d6aa3;
+  --color-tier-6: #274a78;
 
   --font-sans: "Geist Variable", "Inter", system-ui, sans-serif;
 
@@ -65,18 +65,18 @@
   --leading-body-sm: 18px;
   --leading-label-md: 16px;
   --leading-label-sm: 14px;
-  --tracking-display-lg: -0.01em;
+  --tracking-display-lg: -0.02em;
   --tracking-headline-md: -0.005em;
   --tracking-label-md: 0.01em;
   --tracking-label-sm: 0.04em;
-  --font-weight-display-lg: 600;
+  --font-weight-display-lg: 700;
   --font-weight-headline-md: 600;
   --font-weight-body-md: 400;
   --font-weight-body-sm: 400;
   --font-weight-label-md: 500;
   --font-weight-label-sm: 600;
 
-  --radius-base: 10px;
+  --radius-base: 12px;
   --radius-sm: calc(var(--radius-base) * 0.6);
   --radius-md: calc(var(--radius-base) * 0.8);
   --radius-lg: var(--radius-base);
@@ -99,12 +99,13 @@
   }
 
   /*
-   * Phase 2.5 glassmorphism -- DESIGN.md's Colors section documents which
-   * three surfaces (card/popover/sidebar) carry alpha and why. Targeting
-   * shadcn's own `data-slot` attributes here, rather than hand-editing
-   * components/ui/*.tsx, is this repo's established override mechanism
-   * (see the SidebarProvider height fix in AppShell.tsx for precedent).
-   * Deliberately excludes the player data grid and tooltip -- see DESIGN.md.
+   * STALE as of the Wealthsimple-dark revision: DESIGN.md's "Elevation &
+   * Depth" section retires glassmorphism in favor of solid surfaces + a
+   * hairline border. card/popover/sidebar are now opaque, so this blur is
+   * inert (nothing shows through to blur) rather than actively wrong -- left
+   * in place because this pass is tokens-only (see DESIGN.md's "Overview").
+   * Remove this rule in the implementation pass that applies the new tokens
+   * to actual screens; don't reintroduce alpha on these surfaces to "fix" it.
    */
   [data-slot="card"],
   [data-slot="sidebar-inner"],

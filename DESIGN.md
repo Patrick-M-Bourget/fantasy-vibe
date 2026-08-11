@@ -1,56 +1,56 @@
 ---
 version: alpha
 name: fantasy-vibe
-description: Dark-only design system for a personal fantasy football draft assistant. Dense, data-forward, built to be scanned fast during a live draft.
+description: Dark-only design system for a personal fantasy football draft assistant, restyled toward the restrained, near-black, one-accent look of Wealthsimple's dark mode. Dense, data-forward, built to be scanned fast during a live draft -- now with less decoration, not more.
 omitted:
   - section: spacing
     reason: Uses Tailwind v4's default 4px base spacing scale unmodified -- no custom spacing tokens needed.
 colors:
-  background: "#0d0d0d"
+  background: "#000000"
   foreground: "#ffffff"
-  card: "rgba(26,26,25,0.72)"
+  card: "#141414"
   card-foreground: "#ffffff"
-  popover: "rgba(26,26,25,0.85)"
+  popover: "#242424"
   popover-foreground: "#ffffff"
-  primary: "#c98500"
+  primary: "#ff3d84"
   primary-foreground: "#0d0d0d"
-  secondary: "#202020"
+  secondary: "#1a1a1a"
   secondary-foreground: "#fafafa"
-  muted: "#141414"
-  muted-foreground: "#c3c2b7"
+  muted: "#0a0a0a"
+  muted-foreground: "#9a9a9a"
   accent: "#1f1f1f"
   accent-foreground: "#fafafa"
-  destructive: "#d03b3b"
+  destructive: "#cc3a24"
   destructive-foreground: "#fafafa"
-  border: "rgba(255,255,255,0.10)"
-  input: "rgba(255,255,255,0.15)"
-  ring: "#c98500"
-  chart-1: "#3987e5"
-  chart-2: "#d95926"
-  chart-3: "#199e70"
-  chart-4: "#c98500"
-  chart-5: "#d55181"
-  sidebar: "rgba(10,10,10,0.80)"
-  sidebar-foreground: "#c3c2b7"
-  sidebar-primary: "#c98500"
+  border: "rgba(255,255,255,0.08)"
+  input: "rgba(255,255,255,0.14)"
+  ring: "#ff3d84"
+  chart-1: "#ff3d84"
+  chart-2: "#6f9ed1"
+  chart-3: "#3da35a"
+  chart-4: "#c9a227"
+  chart-5: "#8a8a8a"
+  sidebar: "#000000"
+  sidebar-foreground: "#9a9a9a"
+  sidebar-primary: "#ff3d84"
   sidebar-primary-foreground: "#0d0d0d"
-  sidebar-accent: "#1a1a19"
+  sidebar-accent: "#141414"
   sidebar-accent-foreground: "#fafafa"
-  sidebar-border: "rgba(255,255,255,0.10)"
-  sidebar-ring: "#c98500"
-  tier-1: "#cde2fb"
-  tier-2: "#9ec5f4"
-  tier-3: "#6da7ec"
-  tier-4: "#3987e5"
-  tier-5: "#256abf"
-  tier-6: "#184f95"
+  sidebar-border: "rgba(255,255,255,0.08)"
+  sidebar-ring: "#ff3d84"
+  tier-1: "#c7d9ee"
+  tier-2: "#a9c3e3"
+  tier-3: "#86a9d6"
+  tier-4: "#5c8ac4"
+  tier-5: "#3d6aa3"
+  tier-6: "#274a78"
 typography:
   display-lg:
     fontFamily: "Geist Variable, Inter, system-ui, sans-serif"
     fontSize: "28px"
-    fontWeight: 600
+    fontWeight: 700
     lineHeight: "34px"
-    letterSpacing: "-0.01em"
+    letterSpacing: "-0.02em"
   headline-md:
     fontFamily: "Geist Variable, Inter, system-ui, sans-serif"
     fontSize: "18px"
@@ -80,7 +80,7 @@ typography:
     lineHeight: "14px"
     letterSpacing: "0.04em"
 rounded:
-  base: "10px"
+  base: "12px"
 components:
   sidebar:
     backgroundColor: "{colors.sidebar}"
@@ -123,84 +123,97 @@ personal tool used in whatever room a draft happens to be in, and a single
 committed dark theme means every token exists once, with no light/dark parity to
 maintain.
 
+This revision restyles the system toward the look of Wealthsimple's dark mode --
+a genuinely near-black (not "dark gray") surface, almost no color anywhere except
+one sharp accent used sparingly, no glass/blur/glow, and bold, tightly-tracked
+numerals doing the visual work that decoration used to do. Read as a set of
+principles rather than a literal asset rip (the exact hex values here are an
+homage inspired by that product's mood, not extracted from it): **restraint is
+the brand.** A screen that looks "too plain" is closer to correct than one that
+looks "designed."
+
 ## Colors
 
-The palette is a near-black neutral base with one warm accent and one cool
-sequential ramp reserved for a single job each -- nothing doubles up.
+The palette is near-pure black with exactly two colored roles -- a signature pink
+accent used sparingly, and a true red reserved for destructive actions -- plus a
+single-hue blue ramp for ordinal tier data. Nothing else in the system carries
+color; every other surface is a step of neutral gray.
 
-- **Background (#0d0d0d) / Card (#1a1a19):** Two elevation levels, not one flat
-  black. Page background sits slightly darker than cards, popovers, and the
-  primary content surface, so raised surfaces read as raised without a shadow
-  system -- shadows barely register on a near-black page anyway.
-- **Glass chrome (card / popover / sidebar):** These three surfaces carry
-  alpha instead of a solid fill, paired with a `backdrop-blur` (applied via
-  `index.css`, targeting each shadcn `data-slot`, not hand-edited into
-  `components/ui/*`) so raised chrome reads as translucent glass over
-  whatever sits behind it. Alpha is tuned per surface, not uniform: `card`
-  (0.72) is ambient background chrome and can afford to be the most
-  translucent; `sidebar` (0.80) is persistent and needs to stay legible at a
-  glance while navigating mid-draft; `popover` (0.85) is the least
-  translucent of the three because it overlays content the user is actively
-  reading (a `Select` dropdown opened over the player board) and legibility
-  there matters more than the glass effect. **Explicitly excluded:** the
-  player data grid (`PlayerRow`/`PlayerRowHeader`) and `tooltip` -- the grid
-  is the one surface scanned under real time pressure during a live draft,
-  where any translucency competes with reading real values, and tooltip uses
-  an inverted, opaque `foreground` fill (a small high-contrast label, not a
-  glass panel) so it was never a candidate in the first place.
-- **Primary (#c98500):** A warm amber reserved for actions -- buttons, the focus
-  ring, the active sidebar item. Deliberately outside the cool-blue family used by
-  tier badges below, so "this is clickable" and "this is ranked data" never look
-  like the same signal.
-- **Destructive (#d03b3b):** Reserved for undo/danger actions (e.g. "undo last
-  pick"). Never reused for anything else, so its meaning stays unambiguous the one
-  time per draft someone actually needs it.
-- **Tier badges (tier-1 .. tier-6):** A single-hue sequential blue ramp, lightest
-  to darkest, tier 1 to tier 6 -- validated as an ordinal ramp (monotonic
-  lightness, minimum step gap, light end clear of the surface) rather than picked
-  by eye. Tier 1 is the most vivid and draws the eye first; tier 6 is the dimmest,
-  receding toward the background, since replacement-level players deserve the
-  least visual attention on a board that's read at a glance. This is intentionally
-  _not_ a categorical rainbow (one color per tier, arbitrary hues) -- tiers are
-  ordered data, and only a sequential ramp actually encodes "better than."
+- **Background (#000000):** True black, not off-black. Wealthsimple's dark mode
+  reads as close to OLED black rather than the "dark gray" most apps settle for,
+  and that absence of color is what makes the one accent that does appear feel
+  deliberate instead of decorative.
+- **Elevation is four flat gray steps, not glass.** `background` (#000000) →
+  `muted` (#0a0a0a, barely-lifted insets) → `card`/`secondary` (#141414/#1a1a19,
+  raised content surfaces) → `accent` (#1f1f1f, hover/emphasis) → `popover`
+  (#242424, the lightest chrome, reserved for content that floats above
+  everything else, like an open `Select`). Each step is a **solid** color, not an
+  alpha tint. See "Elevation & Depth" below for why this replaces the previous
+  glassmorphism treatment.
+- **Primary (#ff3d84):** A magenta-leaning pink, the one spot of saturated color
+  in the whole system -- evoking Wealthsimple's signature brand pink without
+  claiming to reproduce their exact trademarked value. Used for the single most
+  important actionable element on a screen (the primary CTA, the active nav
+  item, the focus ring) -- not for every button. The previous system used its
+  accent (amber) on every actionable element; this system deliberately narrows
+  that to make the accent mean something when it appears. See "Do's and Don'ts."
+- **Destructive (#cc3a24):** A true red, reserved for undo/danger actions (e.g.
+  "undo last pick"). Chosen ~30° away in hue from `primary` on purpose -- pink
+  and red sit close together in color space by nature, and a magenta-pink brand
+  accent risks being confused with a danger-red if they're allowed to drift
+  hue-adjacent. Verified via contrast + hue-distance check, not picked by eye:
+  `primary` is 5.8:1 against its foreground, `destructive` is 4.8:1 against
+  its foreground, ~30° apart in hue.
+- **Tier badges (tier-1 .. tier-6):** Unchanged in role and validated the same
+  way as before (monotonic lightness, minimum step gap, ordinal-ramp check via
+  the `dataviz` skill's validator -- all four checks pass at the new background).
+  Kept in the cool-blue family, far from both `primary` (pink) and `destructive`
+  (red) in hue, so "this is clickable/urgent" and "this is ranked data" never
+  read as the same signal. Tiers 1-4 pair with dark text, tiers 5-6 with light
+  text -- the split is unchanged, and both ends re-verified at 4.5:1+ (WCAG AA)
+  against their paired text color.
+- **Muted foreground (#9a9a9a):** A true neutral gray, not warm-tinted. The
+  previous palette's `muted-foreground` (#c3c2b7) leaned warm to sit near the
+  amber primary; with primary now a cool-leaning pink and the system otherwise
+  monochrome, secondary text reads as plain gray instead of tinted toward any
+  one hue.
 
 ## Typography
 
-Geist Variable throughout -- no serif or display face. Six role-based sizes cover
-everything: `display-lg` for page/section titles, `headline-md` for panel headers
-(Your Roster, Recommended), `body-md`/`body-sm` for player rows and general
-copy (`body-sm` is the default for dense tables -- more rows visible without
-feeling cramped), and `label-md`/`label-sm` for badges, pills, and metadata
-(`label-sm` is what tier badges use).
+Geist Variable throughout -- unchanged from the previous system and kept
+deliberately. It's already a clean, modern grotesk close in spirit to the
+grotesque-family sans Wealthsimple-style products use, so adopting that mood
+needed no new font dependency. The six role-based sizes are unchanged
+(`display-lg`, `headline-md`, `body-md`/`body-sm`, `label-md`/`label-sm`), with
+one tweak: `display-lg` moves from 600 to **700 weight** and from -0.01em to
+**-0.02em** tracking -- bolder and tighter, the "confident big number" treatment
+Wealthsimple-style dashboards use for the figure that matters most on a screen
+(here: things like a player's projected points or a roster's total value).
+
+## Elevation & Depth
+
+The previous system used semi-transparent surfaces (`card`/`popover`/`sidebar`
+at partial alpha) plus `backdrop-filter: blur()` to read as frosted glass.
+This system removes glass entirely: every surface token is now a **solid**
+color, and elevation is communicated by (1) which flat gray step a surface sits
+on, per the ladder in "Colors" above, and (2) a 1px hairline border
+(`border`/`sidebar-border`, `rgba(255,255,255,0.08)`) rather than a shadow or a
+blur. This is a closer match to how Wealthsimple's own dark surfaces separate
+from each other -- flat, quiet, borders doing the work -- and it's also cheaper:
+no compositor blur cost, and no glass surface competing for attention with the
+data it's supposed to be presenting. `card`, `popover`, `sidebar`, and
+`sidebar-inner`/`select-content`/`sheet-content` should drop their
+`backdrop-filter: blur()` override in `index.css` when this token set is
+applied to code -- flagged here for the implementation pass, not done in this
+token-only revision.
 
 ## Shapes
 
-A single base radius (10px) drives every rounded corner via a derived scale
-(`sm`/`md`/`lg`/`xl` at 0.6x/0.8x/1x/1.4x the base) so corners stay consistent
-without individually tuning each component. Soft enough to feel approachable,
-restrained enough not to compete with the data.
-
-## Motion
-
-Two speeds, both `ease-out`, and both scoped to chrome -- never the data grid:
-
-- **150ms** for the smallest interactions: row hover, badge/button hover.
-  Fast enough that it never feels like a delay between a cursor moving and
-  the UI responding.
-- **200ms** for anything that changes layout or visibility: popovers,
-  dropdowns, the sidebar. shadcn/Radix's own open/close animations already
-  run at this speed, so custom transitions match rather than compete.
-
-Elevation-on-hover uses the same tool as static elevation -- a lighter
-background/border/ring step, never a drop shadow (shadows barely register on
-this near-black page, per the Colors section above) and never `scale()`.
-Scale reads as playful/bouncy at low density; this app renders dozens to
-hundreds of list rows and buttons at once, where a scaled hover would be
-visual noise rather than feedback. The one deliberate exception in the
-opposite direction is the player data grid: rows get a `transition-colors`
-tint on hover and nothing else (no elevation, no border) -- during a live
-draft the grid is scanned, not admired, and it's the one place motion should
-be almost invisible.
+Base radius moves from 10px to **12px** -- still restrained, but a touch softer,
+matching the moderately-rounded (not pill, not sharp) corners on Wealthsimple's
+cards and panels. The derived scale (`sm`/`md`/`lg`/`xl` at 0.6x/0.8x/1x/1.4x
+the base) is unchanged, so this is a single-number change that keeps every
+corner in the system proportional.
 
 ## Components
 
@@ -216,18 +229,32 @@ here. Two pieces are bespoke to this app and get their own tokens:
   ramp, so they flip to light text instead -- each pairing chosen for WCAG AA
   contrast (4.5:1), not by eye.
 - **Sidebar (`sidebar` / `sidebar-active`):** The persistent app shell nav (Cheat
-  Sheet / Live Draft / Mock Draft / Config). Sits one shade darker than the main
-  content area, with the active item lifted to the card surface color -- so
-  "where am I" is answered by elevation, not just a text-weight change.
+  Sheet / Live Draft / Mock Draft / Config). Now flush black (`#000000`, same as
+  `background`) rather than a distinct dark tone -- Wealthsimple's own chrome
+  reads as part of the same black canvas, not a separate panel -- and is
+  distinguished from the page purely by its `sidebar-border` hairline. The
+  active item still lifts to the `card` surface color, so "where am I" is
+  answered by elevation, not just a text-weight change.
 
 ## Do's and Don'ts
 
 - **Do** use the tier ramp only for tier badges. **Don't** reuse tier-1..tier-6
   for anything else (status, charts, buttons) -- the moment a blue means two
   different things, the ramp stops being readable as "better than."
-- **Do** use `primary` (amber) for every actionable button/link. **Don't**
-  introduce a second accent color for "important" actions -- if everything is
-  emphasized, nothing is.
-- **Do** keep `destructive` scoped to undo/danger actions only.
+- **Do** treat `primary` (pink) as scarce. Reserve it for the one most important
+  action on a given screen (the primary CTA, the active nav item, a focus ring)
+  rather than every button -- this is the biggest philosophical change from the
+  previous amber system, which used its accent on every actionable element.
+  Secondary and tertiary actions should read as neutral gray (`secondary`,
+  `accent`, or an outline/ghost style), not a dimmer version of `primary`.
+  **Don't** introduce a second accent color for "important" actions -- if
+  everything is emphasized, nothing is.
+- **Do** keep `destructive` scoped to undo/danger actions only, and keep it
+  hue-distinct from `primary` (see "Colors") -- don't let a future accent
+  change drift the two closer together without re-checking hue distance.
+- **Do** keep every elevated surface a solid color with a hairline border.
+  **Don't** reintroduce alpha transparency or `backdrop-filter: blur()` on any
+  surface -- the whole point of this revision is that flat, high-contrast
+  quiet reads as premium here, not glass.
 - **Don't** add a light theme or a `prefers-color-scheme` branch -- this system
   has exactly one mode, and every token is defined once, in `:root`, permanently.
