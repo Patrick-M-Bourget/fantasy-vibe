@@ -40,17 +40,21 @@ export function LiveDraftBoard() {
   const [config] = useDraftConfig();
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
   const { state, markDrafted, undo, yourTeamSlot, yourRoster } = useLiveDraftState(config);
+  const onTheClock = pickNumberToTeamSlot(state.currentPick, config.teamCount);
 
   // Which team slot the next marked-drafted player is attributed to -- FR2.1
   // is "mark any player as drafted by anyone," so this is a plain select,
-  // not enforced turn order. Defaults to your own slot per the spec, and
-  // stays synced to it if it changes (adjusted during render, React's
-  // documented alternative to a setState-in-effect for this exact case).
-  const [pickingTeamSlot, setPickingTeamSlot] = useState(yourTeamSlot);
-  const [syncedYourTeamSlot, setSyncedYourTeamSlot] = useState(yourTeamSlot);
-  if (yourTeamSlot !== syncedYourTeamSlot) {
-    setSyncedYourTeamSlot(yourTeamSlot);
-    setPickingTeamSlot(yourTeamSlot);
+  // not enforced turn order. Defaults to whoever's actually on the clock and
+  // re-syncs to that after every pick (currentPick changing is the signal),
+  // so entering picks from a real draft as they happen doesn't require
+  // reselecting the dropdown every time -- still overridable per-pick, e.g.
+  // to log an out-of-order or traded pick. Adjusted during render, React's
+  // documented alternative to a setState-in-effect for this exact case.
+  const [pickingTeamSlot, setPickingTeamSlot] = useState(onTheClock);
+  const [syncedPick, setSyncedPick] = useState(state.currentPick);
+  if (state.currentPick !== syncedPick) {
+    setSyncedPick(state.currentPick);
+    setPickingTeamSlot(onTheClock);
   }
 
   useEffect(() => {
@@ -80,7 +84,6 @@ export function LiveDraftBoard() {
   );
 
   const teamSlotOptions = Array.from({ length: config.teamCount }, (_, i) => i + 1);
-  const onTheClock = pickNumberToTeamSlot(state.currentPick, config.teamCount);
 
   const handleSelect = (player: Player) => {
     markDrafted(player.id, pickingTeamSlot);
