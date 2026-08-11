@@ -9,9 +9,16 @@ import { cn } from "@/lib/utils";
  * so team/bye visibly drifted left/right row to row instead of forming real
  * columns. Grid tracks are sized independent of sibling content, so this is
  * the one definition both PlayerRowHeader and PlayerRow apply identically.
+ *
+ * `justify-items-start` pins every column's content to its track's left
+ * edge explicitly -- grid's default ("normal", effectively stretch-then-
+ * text-align-left for a plain span, but "start" for anything with its own
+ * explicit width) left the STATUS column's `Badge` (which sets `w-fit`)
+ * genuinely ambiguous. One explicit rule for the whole row beats relying on
+ * that default resolving the same way for every column's content type.
  */
 const ROW_GRID_COLUMNS =
-  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_minmax(5.5rem,auto)] items-center gap-3";
+  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_minmax(5.5rem,auto)] items-center justify-items-start gap-3";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
