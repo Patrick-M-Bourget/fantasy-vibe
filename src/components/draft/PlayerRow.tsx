@@ -20,7 +20,10 @@ function formatDecimal(value: number | null): string {
 
 /**
  * Column legend -- rendered once by PlayerBoard, above the tier sections, not
- * per-row. Sticky so it stays visible while scrolling a long board.
+ * per-row. Not sticky itself: PlayerBoard wraps this together with the
+ * position filter in one shared `sticky top-0` container so both scroll as a
+ * single unit -- two independent `sticky top-0` elements stacked in normal
+ * flow would both pin to the same offset and overlap instead of stacking.
  */
 export function PlayerRowHeader() {
   return (
@@ -31,7 +34,7 @@ export function PlayerRowHeader() {
         // hover-cue border exactly -- otherwise the header's content starts
         // 2px left of every row's, the same column-drift failure mode as
         // the flex/conditional-badge bug this file already fixed once.
-        "sticky top-0 z-10 border-b border-l-2 border-l-transparent bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
+        "border-b border-l-2 border-l-transparent bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
       )}
     >
       <span>POS</span>

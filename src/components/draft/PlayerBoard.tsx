@@ -1,10 +1,31 @@
 import { useMemo, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TierBadge } from "@/components/draft/TierBadge";
 import { PlayerRow, PlayerRowHeader } from "@/components/draft/PlayerRow";
 import type { Player, Position } from "@/lib/types";
 
 const POSITION_FILTERS: readonly (Position | "ALL")[] = ["ALL", "QB", "RB", "WR", "TE", "DST", "K"];
+
+/**
+ * Pure, exported for direct unit testing (PlayerBoard.test.ts) rather than a
+ * DOM-render test -- matches this repo's existing pattern of testing filter/
+ * sort logic as plain functions (see rankings.test.ts, draftState.test.ts).
+ * Both filters combine with AND: a position tab and a name search narrow the
+ * same result set together, not independently.
+ */
+export function filterPlayers(
+  players: Player[],
+  positionFilter: Position | "ALL",
+  nameQuery: string,
+): Player[] {
+  const query = nameQuery.trim().toLowerCase();
+  return players.filter(
+    (p) =>
+      (positionFilter === "ALL" || p.position === positionFilter) &&
+      (query === "" || p.name.toLowerCase().includes(query)),
+  );
+}
 
 function groupByTier(players: Player[]): { tier: number; players: Player[] }[] {
   const groups = new Map<number, Player[]>();
@@ -40,49 +61,70 @@ export function PlayerBoard({
   onSelect?: (player: Player) => void;
 }) {
   const [positionFilter, setPositionFilter] = useState<Position | "ALL">("ALL");
+  const [nameQuery, setNameQuery] = useState("");
 
   const filtered = useMemo(
-    () =>
-      positionFilter === "ALL" ? players : players.filter((p) => p.position === positionFilter),
-    [players, positionFilter],
+    () => filterPlayers(players, positionFilter, nameQuery),
+    [players, positionFilter, nameQuery],
   );
 
   const tierGroups = useMemo(() => groupByTier(filtered), [filtered]);
 
   return (
     <div className="space-y-4">
-      <Tabs value={positionFilter} onValueChange={(v) => setPositionFilter(v as Position | "ALL")}>
-        <TabsList>
-          {POSITION_FILTERS.map((position) => (
-            <TabsTrigger key={position} value={position}>
-              {position === "ALL" ? "All" : position}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      {/*
+       * Filter tabs + column header stick together as one unit -- see
+       * PlayerRowHeader's comment for why neither can be independently
+       * `sticky` here. bg-background keeps scrolled tier sections from
+       * showing through once this is pinned.
+       */}
+      <div className="sticky top-0 z-10 space-y-2 bg-background pb-2">
+        <Input
+          type="text"
+          placeholder="Search players..."
+          value={nameQuery}
+          onChange={(e) => setNameQuery(e.target.value)}
+          className="max-w-64"
+          aria-label="Search players by name"
+        />
+        <Tabs
+          value={positionFilter}
+          onValueChange={(v) => setPositionFilter(v as Position | "ALL")}
+        >
+          <TabsList>
+            {POSITION_FILTERS.map((position) => (
+              <TabsTrigger key={position} value={position}>
+                {position === "ALL" ? "All" : position}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        {tierGroups.length > 0 && <PlayerRowHeader />}
+      </div>
 
       {tierGroups.length === 0 ? (
-        <p className="text-body-sm leading-body-sm text-muted-foreground">No players to show.</p>
+        <p className="text-body-sm leading-body-sm text-muted-foreground">
+          {nameQuery.trim() !== ""
+            ? `No players match "${nameQuery.trim()}".`
+            : "No players to show."}
+        </p>
       ) : (
-        <div>
-          <PlayerRowHeader />
-          <div className="space-y-6 pt-2">
-            {tierGroups.map(({ tier, players: tierPlayers }) => (
-              <section key={tier} className="space-y-1">
-                <div className="flex items-center gap-2 border-b pb-1.5">
-                  <TierBadge tier={tier} />
-                  <span className="text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
-                    {tierPlayers.length} player{tierPlayers.length === 1 ? "" : "s"}
-                  </span>
-                </div>
-                <div>
-                  {tierPlayers.map((player) => (
-                    <PlayerRow key={player.id} player={player} onSelect={onSelect} />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
+        <div className="space-y-6 pt-2">
+          {tierGroups.map(({ tier, players: tierPlayers }) => (
+            <section key={tier} className="space-y-1">
+              <div className="flex items-center gap-2 border-b pb-1.5">
+                <TierBadge tier={tier} />
+                <span className="text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
+                  {tierPlayers.length} player{tierPlayers.length === 1 ? "" : "s"}
+                </span>
+              </div>
+              <div>
+                {tierPlayers.map((player) => (
+                  <PlayerRow key={player.id} player={player} onSelect={onSelect} />
+                ))}
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>
