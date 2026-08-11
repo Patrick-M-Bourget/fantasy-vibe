@@ -179,3 +179,41 @@ the bug is often three ancestors away. This app deliberately wants a fixed
 sidebar + internally-scrolling main content area, which means something in
 the ancestor chain must have a _bounded_ (not min-) height; `h-svh` here is
 that anchor for the whole layout.
+
+## 2026-08-11 — "did this prop change since last render" breaks across a remount
+
+`useLiveDraftState` synced `DraftState.pickSlot` to `DraftConfig.pickSlot`
+by tracking a separate `syncedPickSlot` state, initialized from the
+_current_ `config.pickSlot` on mount, and re-syncing only when
+`config.pickSlot !== syncedPickSlot`. Reported directly by the user:
+changing pick slot in Config didn't reflect in Live Draft.
+
+**Why:** Config and Live Draft are different routes -- this hook fully
+unmounts while the user is on `/config`. On remount, `syncedPickSlot`
+re-initializes to match whatever `config.pickSlot` _currently_ is, so the
+comparison trivially reads "unchanged" from the very first render, even
+though the _loaded_ `DraftState.pickSlot` (read from localStorage, seeded
+by some earlier, possibly stale, empty session) disagrees with it. A "did
+the prop change" check that resets its own baseline on every mount can
+never detect staleness that predates the mount -- it isn't wrong given
+what it can see, it just structurally cannot see the thing that matters.
+
+**Fix:** compare the two pieces of state that actually need to agree
+directly (`state.pickSlot !== config.pickSlot`) every render, rather than
+tracking whether the prop changed via a separate variable. Guarded by
+`state.picks.length === 0` to preserve FR2.5's intent (never reattribute
+an in-progress draft). Verified with a `renderHook` regression test that
+reproduces the exact sequence (persist an empty state at one pickSlot,
+mount fresh with a different config pickSlot) -- confirmed it fails
+against the old logic first, before relying on the fix passing it.
+
+**How to apply:** this exact pattern (sync a piece of persisted/derived
+state to a config value, only while some "not started yet" condition
+holds) will come up again in Phase 3's `mockDraftState` for the same
+per-run pick-slot override. Compare current values directly; don't track
+"did the source change" via a baseline that gets reset on remount. More
+generally: any "sync on change" check whose own baseline is seeded from
+the _current_ value of the thing it's watching cannot detect staleness
+that already existed before the component (re)mounted -- look for this
+whenever a sync bug only reproduces after a navigation/remount, not while
+staying on one page.
