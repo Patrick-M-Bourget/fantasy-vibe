@@ -4,21 +4,24 @@ import { cn } from "@/lib/utils";
 
 /**
  * Shared column template for the header and every row -- CSS grid, not flex.
- * Flex + a conditionally-rendered trailing badge (the injury tag) meant each
- * row's "available space" calculation depended on whether that badge existed,
- * so team/bye visibly drifted left/right row to row instead of forming real
- * columns. Grid tracks are sized independent of sibling content, so this is
- * the one definition both PlayerRowHeader and PlayerRow apply identically.
+ * Every track is a fixed length (STATUS included -- 6.5rem comfortably fits
+ * "Questionable", the longest real injury-status label, with Badge's own
+ * `overflow-hidden` as a fallback for anything longer). Each PlayerRow is
+ * its OWN grid container, not a shared row of one master grid, so a track
+ * with a variable width (a `minmax(_, auto)` STATUS column, previously) can
+ * size differently row to row depending on THAT row's own badge content --
+ * on any row with a badge, the wider STATUS track ate into that row's `1fr`
+ * PLAYER column, silently shifting PPG/ADP/TEAM left only on rows with a
+ * badge. Fixed widths on every non-1fr track make row layout depend only on
+ * the template, never on a given row's own content.
  *
  * `justify-items-start` pins every column's content to its track's left
- * edge explicitly -- grid's default ("normal", effectively stretch-then-
- * text-align-left for a plain span, but "start" for anything with its own
- * explicit width) left the STATUS column's `Badge` (which sets `w-fit`)
- * genuinely ambiguous. One explicit rule for the whole row beats relying on
- * that default resolving the same way for every column's content type.
+ * edge explicitly, since grid's default resolves differently depending on
+ * whether a cell's content has its own explicit width (the Badge does, via
+ * `w-fit`) or not.
  */
 const ROW_GRID_COLUMNS =
-  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_minmax(5.5rem,auto)] items-center justify-items-start gap-3";
+  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_6.5rem] items-center justify-items-start gap-3";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
