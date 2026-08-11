@@ -256,37 +256,47 @@ that already existed before the component (re)mounted -- look for this
 whenever a sync bug only reproduces after a navigation/remount, not while
 staying on one page.
 
-## 2026-08-11 — A sticky element can't stay pinned past its own containing block's bottom
+## 2026-08-11 — Sticky grid sidebar needs `align-self: start`, NOT stretch (correction)
 
 Made `LiveDraftBoard`'s right sidebar (`RosterPanel` + `RecommendationPanel`)
 `sticky top-0` so it'd stay visible while scrolling a long player board.
-First instinct was to also size it to its own content (`h-fit` / an
-implicit `align-self: start` in the 2-col grid) so it wouldn't stretch to
-match the much-taller left column. That's exactly backwards.
+Reasoned my way (wrongly) into believing the sidebar needed to stay
+STRETCHED to the full grid row height (the default `align-items: stretch`,
+matching `PlayerBoard`'s much-taller height) for `sticky` to have "room" to
+stay pinned -- wrote that up as a lesson and shipped it. The user reported
+it back: it wasn't sticking at all, just scrolling away normally with the
+rest of the page after a short distance. That original lesson entry was
+backwards; this replaces it.
 
-**Why:** a `position: sticky` element can only stay pinned for as long as
-its own normal-flow box -- its containing block -- hasn't fully scrolled
-past. Sizing the sidebar to its own short content (~700px) gives it a
-~700px containing block; once the user scrolls past that point, the
-sticky element has nowhere left to "stick" and just scrolls away normally
-with the rest of the row, even though the player board (its grid sibling)
-still has thousands of pixels left to go. It looks like it's stuck for a
-moment, then quietly stops being sticky partway down the page.
+**Why:** when `align-items: stretch` makes the sidebar's own box exactly as
+tall as the row (thousands of px, matching `PlayerBoard`), `position:
+sticky` is now being asked to stick a box that's _already_ that tall --
+across real browser implementations this reliably behaves as "nothing left
+to stick" and the element just scrolls with the page, not as the
+theoretically-clean "the tall box stays pinned at the top with its content
+anchored inside it" behavior I'd reasoned through on paper. This exact
+"stretch defeats sticky in a CSS grid" gotcha is widely documented as the
+standard failure mode for this pattern -- I should have looked for the
+established recipe before re-deriving it from spec text.
 
-**Fix:** leave the sidebar at the grid's default `align-items: stretch`,
-so its box is exactly as tall as the row (i.e., as tall as `PlayerBoard`).
-The short `RosterPanel`/`RecommendationPanel` content just sits at the top
-of that tall box in normal flow, and now there's "room" for `top: 0` to
-stay pinned for the entire scroll, detaching only right at the very
-bottom -- correct, and requires no manual height calculation.
+**Fix:** `self-start` (Tailwind's `align-self: start`) on the sticky
+sidebar, keeping it at its own natural short height instead of stretching.
+This is the standard, well-tested "sticky sidebar next to taller content in
+CSS grid" recipe (widely documented, e.g. CSS-Tricks-style sticky-sidebar
+articles) -- not something I should have needed to re-derive from spec
+theory in the first place.
 
-**How to apply:** whenever a sticky element seems to "stop working"
-partway down a page rather than never working at all, check what's
-sizing its container -- if something (an explicit height, `h-fit`,
-`align-self: start`) is shrinking the sticky element's own box to its
-content instead of letting it stretch to match a taller sibling/scroll
-region, that's almost always why. Sticky needs a tall containing block to
-have somewhere to stay pinned within, and any custom-shaped board
-(Phase 3's Mock Draft will have the same 2-column layout) will hit this
-the moment someone reaches for `h-fit` to "fix" a sticky sidebar that
-looks too tall.
+**How to apply:** any sticky element inside a CSS grid (or flex) row that's
+shorter than its siblings needs `align-self: start` (or `self-start` in
+Tailwind), not the default stretch -- this will come up again for Phase
+3's Mock Draft board (same 2-column layout). More generally: for
+well-known CSS layout patterns like this, check for the established recipe
+first rather than re-deriving behavior from spec text alone -- real
+browser behavior around grid + sticky + alignment has enough
+implementation-specific nuance that "reasoned it through and it should
+work" isn't a substitute for either testing it live or using the pattern
+the community has already verified. This is also why this got shipped
+wrong the first time: no live browser/visual check was possible in this
+session when the fix was made, only static code review -- treat any
+non-trivial layout change built without one as unverified until the user
+(or a real render) confirms it.

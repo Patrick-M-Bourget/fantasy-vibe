@@ -227,22 +227,20 @@ export function LiveDraftBoard({
          * Sticky, not just static -- the left column (PlayerBoard) is much
          * taller than the viewport on a long board, so without this the
          * roster/recommendations would scroll away entirely while scanning
-         * available players. Both panels are short and bounded (RosterPanel
-         * is one compact row per roster slot, ~8 rows max), so no max-height/
-         * overflow handling is needed -- they comfortably fit under a normal
-         * viewport on their own. top-0 is safe here for the same structural
+         * available players. `self-start` is required, not optional: without
+         * it, the default `align-items: stretch` grows this element to the
+         * full grid ROW height (matching PlayerBoard's, since it's the
+         * taller sibling), and a sticky element that's already as tall as
+         * its own scroll range has nothing left to "stick" against -- it
+         * just scrolls normally with the rest of the row. `self-start` keeps
+         * this element at its own natural (short) height instead, anchored
+         * to the top of the row, which is what actually gives `sticky`
+         * something to stick to. top-0 is safe here for the same structural
          * reason PlayerBoard's sticky bar is: main carries zero padding of
          * its own (see AppShell.tsx), so there's no ancestor padding gap for
-         * scrolled content to show through above it. Deliberately NOT
-         * height-constrained to its own content (no align-self:start/h-fit):
-         * a sticky element can't stay pinned past the bottom of its own
-         * containing block, so this needs to stay stretched to the full grid
-         * row height (PlayerBoard's height, via the default align-items:
-         * stretch) to have "room" to stay pinned for the whole scroll --
-         * shrinking it to content height would make it unstick and scroll
-         * away after its own ~700px, long before the board does.
+         * scrolled content to show through above it.
          */}
-        <div className="sticky top-0 space-y-6">
+        <div className="sticky top-0 h-fit space-y-6 self-start">
           <RosterPanel
             players={rankedPlayers}
             draftedIds={yourRoster}
