@@ -190,12 +190,14 @@ function MockDraftSummary({
   picks,
   config,
   yourTeamSlot,
+  rankedPlayers,
   playerById,
   onReset,
 }: {
   picks: DraftPick[];
   config: DraftConfig;
   yourTeamSlot: number;
+  rankedPlayers: Player[];
   playerById: Map<string, Player>;
   onReset: () => void;
 }) {
@@ -225,7 +227,7 @@ function MockDraftSummary({
       </div>
 
       <RosterPanel
-        players={[...playerById.values()]}
+        players={rankedPlayers}
         draftedIds={rosterIdsForTeamSlot(picks, yourTeamSlot)}
         rosterSlots={config.rosterSlots}
       />
@@ -273,9 +275,12 @@ function MockDraftSummary({
 /**
  * Phase 3 composition (FR3.1-FR3.3): setup / in-progress / finished, per
  * PRD.md's pick-log wireframe. Reuses Phase 1/2's ranking + roster-need
- * logic unchanged -- `RosterPanel`, `RecommendationPanel`,
- * `usePlayerBoard`/`PlayerBoardToolbar`/`PlayerBoardRows` are the exact
- * same implementations Live Draft uses, not parallel copies.
+ * logic unchanged -- `RosterPanel`, `RecommendationPanel`, and `PlayerBoard`
+ * are the exact same implementations Live Draft uses, not parallel copies.
+ * Uses the combined `PlayerBoard` directly (not the split
+ * `usePlayerBoard`/`PlayerBoardToolbar`/`PlayerBoardRows` pieces Live Draft
+ * needs) since this layout has no sidebar for the toolbar to need to span
+ * -- PRD.md's wireframe here is a single stacked column, not two.
  */
 export function MockDraftSimulator() {
   const [config] = useDraftConfig();
@@ -363,6 +368,7 @@ export function MockDraftSimulator() {
         picks={state.picks}
         config={config}
         yourTeamSlot={state.pickSlot}
+        rankedPlayers={rankedPlayers}
         playerById={playerById}
         onReset={reset}
       />
