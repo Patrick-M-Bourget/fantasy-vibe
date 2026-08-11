@@ -78,7 +78,7 @@ export function PlayerBoard({
        * `sticky` here. bg-background keeps scrolled tier sections from
        * showing through once this is pinned.
        */}
-      <div className="sticky top-0 z-10 space-y-2 bg-background pb-2">
+      <div className="sticky top-0 z-10 space-y-2 bg-background pt-4 pb-2">
         <Input
           type="text"
           placeholder="Search players..."

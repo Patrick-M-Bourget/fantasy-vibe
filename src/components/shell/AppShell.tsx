@@ -29,17 +29,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     // shadcn's SidebarProvider defaults to `min-h-svh` (grows taller than the
     // viewport, letting the whole page scroll) -- overridden to a fixed
-    // `h-svh` here so `main`'s own `overflow-auto` below is the element that
-    // actually scrolls, not the document. Without this, `main`'s height was
-    // unbounded, so it never engaged as a scroll container at all: the sticky
-    // player-board header (PlayerRow.tsx) silently never stuck to anything,
-    // and the sidebar would have scrolled away with the page on a long board.
+    // `h-svh` here so SidebarInset's `overflow-auto` div below is the element
+    // that actually scrolls, not the document. Without this, that div's
+    // height was unbounded, so it never engaged as a scroll container at
+    // all: the sticky player-board header (PlayerRow.tsx) silently never
+    // stuck to anything, and the sidebar would have scrolled away with the
+    // page on a long board.
     <SidebarProvider className="h-svh">
       <Sidebar collapsible="icon">
         <SidebarHeader>
-          <span className="px-2 text-headline-md leading-headline-md font-headline-md group-data-[collapsible=icon]:hidden">
-            fantasy-vibe
-          </span>
+          <div className="flex items-center justify-between">
+            <span className="px-2 text-headline-md leading-headline-md font-headline-md group-data-[collapsible=icon]:hidden">
+              fantasy-vibe
+            </span>
+            <SidebarTrigger />
+          </div>
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
@@ -86,28 +90,32 @@ export function AppShell({ children }: { children: ReactNode }) {
           </a>
         </SidebarFooter>
       </Sidebar>
+      {/*
+       * SidebarInset already renders the page's <main> landmark, so the
+       * scrollable region below is a <div>, not a second <main> -- and it
+       * carries no header bar of its own now that SidebarTrigger lives in
+       * the Sidebar's own header above (nothing else ever occupied this
+       * bar, so it was pure dead chrome eating vertical space app-wide).
+       */}
       <SidebarInset>
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger />
-        </header>
-        <main className="flex-1 overflow-auto">
+        <div className="flex-1 overflow-auto">
           {/*
-           * Padding lives on this inner div, not on `main` itself. `main` is
-           * the actual scrolling element, and a sticky descendant's `top: 0`
-           * is computed against ITS OWN padding edge -- if `main` carried the
-           * padding, every sticky header in the app would stick 24px below
-           * the true scrollport top, leaving a gap the scrolled-past content
-           * remains visible through (it's inside the scrollport, just not
-           * covered by the sticky element). Zero padding on `main` means
-           * zero gap, full stop -- this fixes it for every current and
-           * future sticky element, not just the player board.
+           * Padding lives on this inner div, not on the scrolling div above.
+           * A sticky descendant's `top: 0` is computed against its nearest
+           * scrolling ancestor's OWN padding edge -- if that ancestor carried
+           * the padding, every sticky header in the app would stick 24px
+           * below the true scrollport top, leaving a gap the scrolled-past
+           * content remains visible through (padding doesn't clip). Zero
+           * padding on the scrolling element means zero gap, full stop --
+           * fixes it for every current and future sticky element, not just
+           * the player board.
            */}
           <div className="p-6">
             {/* Keyed by route so navigating away from a broken page clears the
                 error rather than a stale boundary state following you around. */}
             <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>
           </div>
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );
