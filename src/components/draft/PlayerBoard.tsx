@@ -113,33 +113,34 @@ function groupByTier(players: Player[]): { tier: number; players: Player[] }[] {
   return [...groups.entries()].map(([tier, tierPlayers]) => ({ tier, players: tierPlayers }));
 }
 
+export interface PlayerBoardState {
+  nameQuery: string;
+  setNameQuery: (value: string) => void;
+  positionFilter: Position | "ALL";
+  setPositionFilter: (value: Position | "ALL") => void;
+  sortColumn: SortColumn;
+  sortDirection: SortDirection;
+  onSort: (column: SortColumn) => void;
+  /** Filtered, tiered, and sorted-within-tier -- the final display order. */
+  tierGroups: { tier: number; players: Player[] }[];
+}
+
 /**
- * The ONE implementation of "show players in tiers" -- per DESIGN.md/
- * IMPLEMENTATION_PLAN.md, Cheat Sheet, Live Draft, and Mock Draft's your-turn
- * view all render this with different `players`/`onSelect` props. Never fork
- * this into three similar-but-different lists.
- *
- * `players` is assumed already ranked/tiered (rankings.ts's output, sorted
- * best-to-worst) -- this component only filters by position and groups the
- * existing tier assignments into sections; it does not re-rank or re-tier.
+ * All of PlayerBoard's filter/sort state + derived data, extracted into a
+ * hook so a caller can render the toolbar (search/tabs/column header) and
+ * the rows in different places in its own layout -- specifically Live
+ * Draft, which needs the toolbar to span the full page width above its
+ * two-column grid (rows left, roster/recommendations sidebar right), not
+ * confined to the rows' own column the way the combined `PlayerBoard`
+ * below renders it.
  */
-export function PlayerBoard({
-  players,
-  onSelect,
-  recommendations,
-}: {
-  players: Player[];
-  /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
-  onSelect?: (player: Player) => void;
-  /** Live Draft only -- highlights the best-value/best-at-need rows. Undefined on the stateless Cheat Sheet. */
-  recommendations?: Recommendations;
-}) {
+export function usePlayerBoard(players: Player[]): PlayerBoardState {
   const [positionFilter, setPositionFilter] = useState<Position | "ALL">("ALL");
   const [nameQuery, setNameQuery] = useState("");
   const [sortColumn, setSortColumn] = useState<SortColumn>("PPG");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
 
-  const handleSort = (column: SortColumn) => {
+  const onSort = (column: SortColumn) => {
     if (column === sortColumn) {
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
@@ -166,6 +167,145 @@ export function PlayerBoard({
     [tierGroups, sortColumn, sortDirection],
   );
 
+  return {
+    nameQuery,
+    setNameQuery,
+    positionFilter,
+    setPositionFilter,
+    sortColumn,
+    sortDirection,
+    onSort,
+    tierGroups: sortedTierGroups,
+  };
+}
+
+/** Search input + position tabs + sortable column header -- no sticky positioning of its own, so the caller decides how/where to pin it. */
+export function PlayerBoardToolbar({
+  nameQuery,
+  setNameQuery,
+  positionFilter,
+  setPositionFilter,
+  sortColumn,
+  sortDirection,
+  onSort,
+  showColumnHeader,
+}: Pick<
+  PlayerBoardState,
+  | "nameQuery"
+  | "setNameQuery"
+  | "positionFilter"
+  | "setPositionFilter"
+  | "sortColumn"
+  | "sortDirection"
+  | "onSort"
+> & {
+  /** False when there's nothing to show yet (e.g. filtered to zero players) -- no point sorting an empty list. */
+  showColumnHeader: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <Input
+          type="text"
+          placeholder="Search players..."
+          value={nameQuery}
+          onChange={(e) => setNameQuery(e.target.value)}
+          className="max-w-64"
+          aria-label="Search players by name"
+        />
+        <Tabs
+          value={positionFilter}
+          onValueChange={(v) => setPositionFilter(v as Position | "ALL")}
+        >
+          <TabsList>
+            {POSITION_FILTERS.map((position) => (
+              <TabsTrigger key={position} value={position}>
+                {position === "ALL" ? "All" : position}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </div>
+      {showColumnHeader && (
+        <PlayerRowHeader sortColumn={sortColumn} sortDirection={sortDirection} onSort={onSort} />
+      )}
+    </div>
+  );
+}
+
+/** Tier-grouped rows -- no sticky bar of its own; PlayerBoardToolbar (above) owns that. */
+export function PlayerBoardRows({
+  tierGroups,
+  onSelect,
+  recommendations,
+  emptyMessage,
+}: {
+  tierGroups: PlayerBoardState["tierGroups"];
+  /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
+  onSelect?: (player: Player) => void;
+  /** Live Draft only -- highlights the best-value/best-at-need rows. Undefined on the stateless Cheat Sheet. */
+  recommendations?: Recommendations;
+  emptyMessage: string;
+}) {
+  if (tierGroups.length === 0) {
+    return <p className="text-body-sm leading-body-sm text-muted-foreground">{emptyMessage}</p>;
+  }
+
+  return (
+    <div className="space-y-6 pt-2">
+      {tierGroups.map(({ tier, players: tierPlayers }) => (
+        <section key={tier} className="space-y-1">
+          <div className="flex items-center gap-2 border-b pb-1.5">
+            <TierBadge tier={tier} />
+            <span className="text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
+              {tierPlayers.length} player{tierPlayers.length === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div>
+            {tierPlayers.map((player) => (
+              <PlayerRow
+                key={player.id}
+                player={player}
+                onSelect={onSelect}
+                highlightLabel={highlightLabelFor(player.id, recommendations)}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The ONE implementation of "show players in tiers" -- per DESIGN.md/
+ * IMPLEMENTATION_PLAN.md, Cheat Sheet, Live Draft, and Mock Draft's your-turn
+ * view all render this with different `players`/`onSelect` props. Never fork
+ * this into three similar-but-different lists.
+ *
+ * `players` is assumed already ranked/tiered (rankings.ts's output, sorted
+ * best-to-worst) -- this component only filters by position and groups the
+ * existing tier assignments into sections; it does not re-rank or re-tier.
+ *
+ * Thin composition of `usePlayerBoard` + `PlayerBoardToolbar` +
+ * `PlayerBoardRows` for callers that just want the standard single-column,
+ * toolbar-stuck-above-its-own-rows layout (Cheat Sheet, LibraryView's
+ * gallery). Live Draft calls the three pieces directly instead, since it
+ * needs the toolbar to span a two-column grid it doesn't otherwise fit in.
+ */
+export function PlayerBoard({
+  players,
+  onSelect,
+  recommendations,
+}: {
+  players: Player[];
+  /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
+  onSelect?: (player: Player) => void;
+  /** Live Draft only -- highlights the best-value/best-at-need rows. Undefined on the stateless Cheat Sheet. */
+  recommendations?: Recommendations;
+}) {
+  const board = usePlayerBoard(players);
+
   return (
     <div className="space-y-4">
       {/*
@@ -174,68 +314,20 @@ export function PlayerBoard({
        * `sticky` here. bg-background keeps scrolled tier sections from
        * showing through once this is pinned.
        */}
-      <div className="sticky top-0 z-10 space-y-2 bg-background pt-4 pb-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <Input
-            type="text"
-            placeholder="Search players..."
-            value={nameQuery}
-            onChange={(e) => setNameQuery(e.target.value)}
-            className="max-w-64"
-            aria-label="Search players by name"
-          />
-          <Tabs
-            value={positionFilter}
-            onValueChange={(v) => setPositionFilter(v as Position | "ALL")}
-          >
-            <TabsList>
-              {POSITION_FILTERS.map((position) => (
-                <TabsTrigger key={position} value={position}>
-                  {position === "ALL" ? "All" : position}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </div>
-        {tierGroups.length > 0 && (
-          <PlayerRowHeader
-            sortColumn={sortColumn}
-            sortDirection={sortDirection}
-            onSort={handleSort}
-          />
-        )}
+      <div className="sticky top-0 z-10 bg-background pt-4 pb-2">
+        <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
       </div>
 
-      {sortedTierGroups.length === 0 ? (
-        <p className="text-body-sm leading-body-sm text-muted-foreground">
-          {nameQuery.trim() !== ""
-            ? `No players match "${nameQuery.trim()}".`
-            : "No players to show."}
-        </p>
-      ) : (
-        <div className="space-y-6 pt-2">
-          {sortedTierGroups.map(({ tier, players: tierPlayers }) => (
-            <section key={tier} className="space-y-1">
-              <div className="flex items-center gap-2 border-b pb-1.5">
-                <TierBadge tier={tier} />
-                <span className="text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
-                  {tierPlayers.length} player{tierPlayers.length === 1 ? "" : "s"}
-                </span>
-              </div>
-              <div>
-                {tierPlayers.map((player) => (
-                  <PlayerRow
-                    key={player.id}
-                    player={player}
-                    onSelect={onSelect}
-                    highlightLabel={highlightLabelFor(player.id, recommendations)}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+      <PlayerBoardRows
+        tierGroups={board.tierGroups}
+        onSelect={onSelect}
+        recommendations={recommendations}
+        emptyMessage={
+          board.nameQuery.trim() !== ""
+            ? `No players match "${board.nameQuery.trim()}".`
+            : "No players to show."
+        }
+      />
     </div>
   );
 }
