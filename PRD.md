@@ -19,12 +19,12 @@ A personal tool to help win a fantasy football draft: configure the draft (leagu
 - **Multi-user / shared deployment / accounts.** Solo use; GitHub remote is for backup/history, not hosting for others.
 - **Pick countdown timer** in the mock simulator. Self-paced.
 - **Manual rank overrides** (drag-reorder, sleeper/avoid tags, notes). Algorithm's output is final for v1.
-- **Rich player cards** (recent stats, injury/news blurbs, headlines). v1 shows name, team, position, bye week, blended rank, tier, **plus a bare injury-status badge** (OUT/IR/Doubtful) — see FR2.3 in `IMPLEMENTATION_PLAN.md`. The badge is a data-integrity safeguard (already-fetched status, one tag), not the start of the rich card; the deferred item is the full card with stats/news text.
+- **Rich player cards** (detailed box-score splits, injury/news blurbs, headlines). v1's columns are POS, PLAYER, TEAM, BYE, ADP (raw draft-slot number), PPG (points per game, recency-weighted from real past seasons — not a forward-looking projection), and **a bare injury-status badge** (OUT/IR/Doubtful) — see FR2.3 in `IMPLEMENTATION_PLAN.md`. ADP/PPG are the same two numbers that already drive ranking, surfaced for transparency — not the start of the deferred rich card, which means a full stat-line breakdown (rushing/receiving/passing splits) and news text, neither of which exist anywhere in v1.
 - **Light mode.** Dark-only; no theme toggle, no light token set.
 
 ### Backlog (deferred, not forgotten)
 
-Recent performance stats inline · injury/news blurbs and headlines · full rich player card · manual rank overrides/tags/notes · auction draft support · superflex/dynasty/custom scoring · pick timer · light mode.
+Detailed box-score stat splits (rushing/receiving/passing breakdowns, beyond the PPG summary already shown) · injury/news blurbs and headlines · full rich player card · manual rank overrides/tags/notes · auction draft support · superflex/dynasty/custom scoring · pick timer · light mode.
 
 ## Data sources (researched and verified live via curl)
 
@@ -89,23 +89,23 @@ One shared `DraftConfig` (teams/pick slot/scoring/roster) drives all three modes
 - Config screen itself: single-page form, not a wizard (only 3 required fields) — team count, pick slot, scoring type, plus a collapsed "Roster construction" section defaulting to 1QB/2RB/2WR/1TE/1FLEX/1DST/1K/6-bench.
 - Same screen also surfaces the two data-freshness facts described under "Call frequency" above: "Rankings data generated: [date]" and "Player status synced: [date] — [Refresh now]" — so staleness is something the user can see and fix, not an invisible assumption.
 
-**Cheat Sheet — tier-grouped sections**
+**Cheat Sheet — tier-grouped sections, columnar rows with a sticky header**
 
 ```
 [All] [QB] [RB] [WR] [TE] [DST] [K]
 
--- Tier 1 --------------------------
- 1. Ja'Marr Chase    WR CIN  Bye 10
- 2. Bijan Robinson   RB ATL  Bye 5
- 3. CeeDee Lamb      WR DAL  Bye 7
--- Tier 2 --------------------------
- 4. Justin Jefferson WR MIN  Bye 6
- 5. Christian McCaf. RB SF   Bye 14
--- Tier 3 --------------------------
- ...
+POS  PLAYER            TEAM  BYE    ADP   PPG   STATUS
+-- Tier 1 --------------------------------------------------
+WR   Ja'Marr Chase     CIN   Bye 6  4.0   20.8
+RB   Bijan Robinson    ATL   Bye 11 1.9   21.2
+WR   CeeDee Lamb       DAL   Bye 14 8.1   16.6
+-- Tier 2 --------------------------------------------------
+WR   Justin Jefferson  MIN   Bye 6  --    19.2  Questionable
+RB   Christian McCaf.  SF    Bye 8  5.5   20.7  Out
+...
 ```
 
-Stateless beyond config: recomputes instantly if scoring type changes. Position pills filter which players appear, but tier grouping stays intact within the filtered set.
+Stateless beyond config: recomputes instantly if scoring type changes. Position pills filter which players appear, but tier grouping stays intact within the filtered set. The header row is sticky (stays visible while scrolling hundreds of rows) and uses one shared CSS grid column template with every row, so columns can't drift regardless of which rows happen to have a STATUS badge. ADP and PPG are the actual numbers driving `valueScore`/tier, surfaced for transparency — not projections, and not a step toward the deferred rich player card (see Non-goals).
 
 **Live Draft Copilot — two-column, two states**
 

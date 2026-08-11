@@ -52,7 +52,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - Tier-grouped sections (not a flat table) — the tier boundary itself is the layout signal, not a cell value
 - Position pills filter which players appear; tier grouping stays intact within the filtered set
 - Recomputes on scoring-type change
-- `PlayerRow` (built here, reused by every later phase) shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null — one tag, not a card
+- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/TEAM/BYE/ADP/PPG/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). The header is sticky. ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card
 
 **FR1.5 — Data freshness controls** (Config screen)
 
@@ -79,7 +79,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 
 ```
 DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,DST,K,BENCH} }
-Player { id, name, team, position, byeWeek, injuryStatus, adpRank, pointsPerGame, vorp, valueScore, tier }
+Player { id, name, team, position, byeWeek, injuryStatus, adpRank, adpValue, pointsPerGame, vorp, valueScore, tier }
 DraftPick { pickNumber, teamSlot, playerId }
 DraftState { pickSlot, picks: DraftPick[], currentPick: number }
 ```
@@ -119,7 +119,7 @@ fantasy-vibe/
       draft/
         DraftConfigForm.tsx
         PlayerBoard.tsx        # tier-grouped board; reused by all 3 modes
-        PlayerRow.tsx
+        PlayerRow.tsx          # + PlayerRowHeader -- shared grid template, sticky header
         TierBadge.tsx
         RosterPanel.tsx        # reused by Phase 2 + 3
         RecommendationPanel.tsx # reused by Phase 2 + 3
