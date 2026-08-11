@@ -116,3 +116,66 @@ tier exceeds half the population). Any future change to tiering logic
 should be checked against a large synthetic distribution, not just a
 9-player hand-built fixture -- small fixtures can't expose this failure
 mode at all, which is exactly how it slipped through the first fix.
+
+## 2026-08-11 — flex + a conditional trailing element breaks column alignment
+
+`PlayerRow` used `flex` with `shrink-0` fixed widths for position/team/bye
+and `flex-1` for name, then conditionally rendered a trailing injury Badge
+only when `injuryStatus` was non-null. Reported by the user with a
+screenshot: team abbreviations landed at visibly different x-positions row
+to row (DET/ATL/CIN/SF not lining up with LAR).
+
+**Why:** `flex-1`'s "available space" is computed from the row's own
+rendered width, and whether the trailing badge exists changes how many
+children/how much content the row has -- in a flex row without an explicit
+total width forcing it, this let the effective space each row's content
+competed for vary slightly per row, so team/bye (positioned after the
+flexible name column) drifted. Fixed-width flex _children_ don't help if
+the _row itself_ isn't width-anchored consistently across instances.
+
+**Fix:** switched to CSS grid with one shared column-template string
+(`grid-cols-[...]`) applied identically to both `PlayerRow` and a new
+`PlayerRowHeader` -- grid track sizes are defined by the template, not by
+sibling content, so this is structurally guaranteed rather than
+incidentally close. Also made the STATUS column always exist (empty when
+healthy) rather than conditionally rendered, removing the actual variable
+element instead of just working around it.
+
+**How to apply:** any repeated-row UI where a trailing (or any) cell is
+conditionally rendered needs either CSS grid (not flex) with a shared
+template, or every cell always rendered (empty when absent) so the
+DOM shape never changes row to row. This will matter again for Phase 3's
+pick-log rows and any other tabular-looking list in this app.
+
+## 2026-08-11 — `main`'s `overflow-auto` never engaged; sticky silently did nothing
+
+Added a sticky column header (`top-0`) to the player board. It didn't
+stick at all -- scrolling just moved it away with everything else.
+`getBoundingClientRect()` before/after showed the header hadn't moved, and
+`main.scrollTop` stayed `0` even after a real scroll, which was the actual
+clue: the browser was scrolling `body`, not `main`.
+
+**Why:** shadcn's `SidebarProvider` wraps everything in a `min-h-svh` div
+(deliberately: **min**-height, allowed to grow taller than the viewport so
+the whole page scrolls by default). Nothing in this app overrode that, so
+`main`'s `flex-1 overflow-auto` had no _bounded_ height to actually
+constrain -- it just grew to fit its content like everything else, and the
+document itself grew past the viewport instead. `overflow-auto` on an
+unbounded-height element is a no-op: there's never anything to scroll
+internally because the element is always exactly as tall as its content.
+
+**Fix:** `<SidebarProvider className="h-svh">` in `AppShell.tsx` --
+`cn()`/tailwind-merge resolves the conflicting height utility in favor of
+the later `className` arg, so this overrides shadcn's default without
+hand-editing the vendor `sidebar.tsx`. Verified via `scrollHeight` vs
+`clientHeight` on both `body` and `main` before/after, not just a visual
+screenshot -- confirmed `body` stayed pinned to viewport height and `main`
+became the actual bounded scroll container.
+
+**How to apply:** any time a sticky/fixed element "does nothing," check
+which element is actually scrolling (`el.scrollTop` after a real scroll,
+not just a screenshot) before touching the sticky element's own CSS --
+the bug is often three ancestors away. This app deliberately wants a fixed
+sidebar + internally-scrolling main content area, which means something in
+the ancestor chain must have a _bounded_ (not min-) height; `h-svh` here is
+that anchor for the whole layout.
