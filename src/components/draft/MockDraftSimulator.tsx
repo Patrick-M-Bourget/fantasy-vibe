@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Link } from "react-router-dom";
-import { PlayerBoard } from "@/components/draft/PlayerBoard";
+import {
+  PlayerBoardRows,
+  PlayerBoardToolbar,
+  usePlayerBoard,
+} from "@/components/draft/PlayerBoard";
+import { PickLog } from "@/components/draft/PickLog";
 import { RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
@@ -26,8 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useDraftConfig } from "@/lib/draftConfig";
-import { isMockDraftComplete, totalRosterSize, useMockDraftState } from "@/lib/mockDraftState";
+import { totalRosterSize } from "@/lib/mockDraftState";
 import { pickNumberToRound, pickNumberToTeamSlot, rosterIdsForTeamSlot } from "@/lib/draftState";
 import { simulateBotPick } from "@/lib/simulator";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
@@ -35,6 +39,7 @@ import { buildRankings } from "@/lib/rankings";
 import type {
   DraftConfig,
   DraftPick,
+  DraftState,
   Player,
   ScoringType,
   SleeperPlayerStatus,
@@ -112,70 +117,6 @@ function MockDraftSetup({
         <Button type="button" onClick={() => onStart(pickSlot)}>
           Start mock draft
         </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** One line of the pick log -- "1.03  (you)  -> CeeDee Lamb", per PRD.md's wireframe. */
-function PickLogEntry({
-  pick,
-  teamCount,
-  yourTeamSlot,
-  playerName,
-}: {
-  pick: DraftPick;
-  teamCount: number;
-  yourTeamSlot: number;
-  playerName: string;
-}) {
-  const round = pickNumberToRound(pick.pickNumber, teamCount);
-  const positionInRound = pick.pickNumber - (round - 1) * teamCount;
-  const isYou = pick.teamSlot === yourTeamSlot;
-
-  return (
-    <div className="flex items-baseline gap-3 text-body-sm leading-body-sm">
-      <span className="w-12 shrink-0 text-muted-foreground">
-        {round}.{String(positionInRound).padStart(2, "0")}
-      </span>
-      <span className="w-20 shrink-0 truncate">{isYou ? "(you)" : `Team ${pick.teamSlot}`}</span>
-      <span className="min-w-0 truncate">&rarr; {playerName}</span>
-    </div>
-  );
-}
-
-function PickLog({
-  picks,
-  teamCount,
-  yourTeamSlot,
-  playerById,
-}: {
-  picks: DraftPick[];
-  teamCount: number;
-  yourTeamSlot: number;
-  playerById: Map<string, Player>;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Pick Log</CardTitle>
-      </CardHeader>
-      <CardContent className="max-h-96 space-y-1 overflow-y-auto">
-        {picks.length === 0 ? (
-          <p className="text-body-sm leading-body-sm text-muted-foreground">
-            No picks yet -- the draft starts on the clock below.
-          </p>
-        ) : (
-          picks.map((pick) => (
-            <PickLogEntry
-              key={pick.pickNumber}
-              pick={pick}
-              teamCount={teamCount}
-              yourTeamSlot={yourTeamSlot}
-              playerName={playerById.get(pick.playerId)?.name ?? pick.playerId}
-            />
-          ))
-        )}
       </CardContent>
     </Card>
   );
@@ -272,20 +213,46 @@ function MockDraftSummary({
   );
 }
 
+export interface MockDraftSimulatorProps {
+  config: DraftConfig;
+  state: DraftState | null;
+  startRun: (pickSlot: number) => void;
+  markDrafted: (playerId: string, teamSlot: number) => void;
+  reset: () => void;
+  complete: boolean;
+  isYourTurn: boolean;
+}
+
 /**
  * Phase 3 composition (FR3.1-FR3.3): setup / in-progress / finished, per
  * PRD.md's pick-log wireframe. Reuses Phase 1/2's ranking + roster-need
- * logic unchanged -- `RosterPanel`, `RecommendationPanel`, and `PlayerBoard`
- * are the exact same implementations Live Draft uses, not parallel copies.
- * Uses the combined `PlayerBoard` directly (not the split
- * `usePlayerBoard`/`PlayerBoardToolbar`/`PlayerBoardRows` pieces Live Draft
- * needs) since this layout has no sidebar for the toolbar to need to span
- * -- PRD.md's wireframe here is a single stacked column, not two.
+ * logic unchanged -- `RosterPanel`, `RecommendationPanel`, and
+ * `usePlayerBoard`/`PlayerBoardToolbar`/`PlayerBoardRows` are the exact same
+ * implementations Live Draft uses, not parallel copies.
+ *
+ * `config`/`state`/etc. are props, not this component's own hook calls --
+ * MockDraftPage owns `useDraftConfig`/`useMockDraftState` so the "Round X,
+ * Pick Y" status can live next to the page title (matching Live Draft's
+ * architecture, not just its CSS), with exactly one mock-draft-state
+ * instance.
+ *
+ * On your turn, uses the split `usePlayerBoard`/`PlayerBoardToolbar`/
+ * `PlayerBoardRows` pieces (not the combined `PlayerBoard`) so the toolbar
+ * can span a two-column grid -- rows left, roster/recommendations pinned
+ * right -- the same layout Live Draft already has, rather than forcing you
+ * to scroll past the whole board to see your own roster. Off your turn,
+ * there's no board to scroll past, so RosterPanel alone stays single-column.
  */
-export function MockDraftSimulator() {
-  const [config] = useDraftConfig();
+export function MockDraftSimulator({
+  config,
+  state,
+  startRun,
+  markDrafted,
+  reset,
+  complete,
+  isYourTurn,
+}: MockDraftSimulatorProps) {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
-  const { state, startRun, markDrafted, reset } = useMockDraftState();
 
   useEffect(() => {
     let cancelled = false;
@@ -307,12 +274,6 @@ export function MockDraftSimulator() {
     [config, statuses],
   );
   const playerById = useMemo(() => new Map(rankedPlayers.map((p) => [p.id, p])), [rankedPlayers]);
-
-  const complete = state
-    ? isMockDraftComplete(state.picks, config.teamCount, config.rosterSlots)
-    : false;
-  const onTheClock = state ? pickNumberToTeamSlot(state.currentPick, config.teamCount) : null;
-  const isYourTurn = state !== null && onTheClock === state.pickSlot;
 
   // FR3.1's "opponent picks resolve instantly": every render where it's a
   // bot's turn (and the draft isn't over), simulate exactly one pick. That
@@ -339,6 +300,8 @@ export function MockDraftSimulator() {
     () => (state ? rosterIdsForTeamSlot(state.picks, state.pickSlot) : []),
     [state],
   );
+
+  const board = usePlayerBoard(availablePlayers);
 
   const recommendations = useMemo(
     () => getRecommendations(rankedPlayers, draftedIds, yourRoster, config),
@@ -375,17 +338,10 @@ export function MockDraftSimulator() {
     );
   }
 
-  const currentRound = pickNumberToRound(state.currentPick, config.teamCount);
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="rounded-lg border bg-card px-3 py-1.5 text-body-sm leading-body-sm text-muted-foreground">
-          Round {currentRound}, Pick {state.currentPick} -- on the clock: Team {onTheClock}
-          {isYourTurn ? " (you)" : ""}
-        </p>
-
-        {/* Same discreet-icon + confirm pattern as Live Draft's reset -- restarting a mock draft is common (that's the point of a simulator), but still discards the whole run, so it still gets a confirm step. */}
+      {/* Same discreet-icon + confirm pattern as Live Draft's reset -- restarting a mock draft is common (that's the point of a simulator), but still discards the whole run, so it still gets a confirm step. */}
+      <div className="flex items-center justify-end">
         <AlertDialog>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -419,24 +375,44 @@ export function MockDraftSimulator() {
         teamCount={config.teamCount}
         yourTeamSlot={state.pickSlot}
         playerById={playerById}
+        emptyMessage="No picks yet -- the draft starts on the clock below."
       />
 
-      {isYourTurn && (
-        <PlayerBoard
-          players={availablePlayers}
-          onSelect={handleSelect}
-          recommendations={recommendations}
+      {isYourTurn ? (
+        <div className="space-y-4">
+          <div className="sticky top-0 z-10 bg-background pt-4 pb-2">
+            <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <PlayerBoardRows
+              tierGroups={board.tierGroups}
+              onSelect={handleSelect}
+              recommendations={recommendations}
+              emptyMessage={
+                board.nameQuery.trim() !== ""
+                  ? `No players match "${board.nameQuery.trim()}".`
+                  : "No players to show."
+              }
+            />
+
+            {/* Same sticky sidebar treatment as Live Draft -- see LiveDraftBoard.tsx's comment for why `self-start` and `top-24` are both required, not optional. */}
+            <div className="sticky top-24 h-fit space-y-6 self-start">
+              <RosterPanel
+                players={rankedPlayers}
+                draftedIds={yourRoster}
+                rosterSlots={config.rosterSlots}
+              />
+              <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <RosterPanel
+          players={rankedPlayers}
+          draftedIds={yourRoster}
+          rosterSlots={config.rosterSlots}
         />
-      )}
-
-      <RosterPanel
-        players={rankedPlayers}
-        draftedIds={yourRoster}
-        rosterSlots={config.rosterSlots}
-      />
-
-      {isYourTurn && (
-        <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
       )}
     </div>
   );
