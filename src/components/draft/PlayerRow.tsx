@@ -244,7 +244,7 @@ export function PlayerRow({
         <span className="text-muted-foreground">
           PPG {formatDecimal(player.pointsPerGame)} &middot; ADP {formatDecimal(player.adpValue)}{" "}
           &middot; {player.team}
-          {player.byeWeek !== null ? ` · Bye ${player.byeWeek}` : ""}
+          {player.byeWeek !== null && <> &middot; Bye {player.byeWeek}</>}
         </span>
       </div>
     </div>
