@@ -168,8 +168,8 @@ export function LiveDraftBoard({
        * out makes PlayerBoard and the sidebar the grid's only two children,
        * so their tops line up with each other automatically.
        */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid gap-1.5">
+      <div className="flex flex-wrap items-end justify-between header-gap">
+        <div className="grid inline-gap">
           <Label htmlFor="mark-as-team">Mark next pick as</Label>
           <Select
             value={String(pickingTeamSlot)}
@@ -188,7 +188,7 @@ export function LiveDraftBoard({
           </Select>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center inline-gap">
           <Button
             type="button"
             variant="outline"
@@ -247,11 +247,11 @@ export function LiveDraftBoard({
        * PlayerBoard component) specifically so it can span both columns
        * instead of being confined to the rows' column alone.
        */}
-      <div className="sticky top-0 z-10 bg-background pt-4 pb-2">
+      <div className="sticky top-0 z-10 bg-background toolbar-padding">
         <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 layout-gap lg:grid-cols-[minmax(0,1fr)_320px]">
         <PlayerBoardRows
           tierGroups={board.tierGroups}
           onSelect={handleSelect}
@@ -281,7 +281,7 @@ export function LiveDraftBoard({
          * `top-24` (96px), not `top-0`: the toolbar above is ALSO sticky at
          * the true top of the page now that it spans full width, so this
          * sidebar needs to stick just below it, not underneath/behind it.
-         * 96px comes from that toolbar's own rendered height (pt-4 pb-2
+         * 96px comes from that toolbar's own rendered height (toolbar-padding
          * wrapper padding + the search/tabs row + the column header row) --
          * approximate, not measured live, so it may need a small nudge if
          * the toolbar's height ever changes.

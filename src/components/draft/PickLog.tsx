@@ -26,7 +26,7 @@ function PickLogEntry({
   const isYou = pick.teamSlot === yourTeamSlot;
 
   return (
-    <div className="flex items-baseline gap-3 text-body-sm leading-body-sm">
+    <div className="flex items-baseline header-gap text-body-sm leading-body-sm">
       <span className="w-12 shrink-0 text-muted-foreground">
         {round}.{String(positionInRound).padStart(2, "0")}
       </span>

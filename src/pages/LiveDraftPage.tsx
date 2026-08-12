@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { DraftStatusPill } from "@/components/draft/DraftStatusPill";
 import { LiveDraftBoard } from "@/components/draft/LiveDraftBoard";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { hasSavedDraftConfig, useDraftConfig } from "@/lib/draftConfig";
 import { pickNumberToRound, pickNumberToTeamSlot, useLiveDraftState } from "@/lib/draftState";
 
@@ -23,37 +24,38 @@ export function LiveDraftPage() {
   const currentRound = pickNumberToRound(state.currentPick, config.teamCount);
 
   return (
-    <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="text-display-lg leading-display-lg font-display-lg">Live Draft</h1>
+    <PageHeader
+      title="Live Draft"
+      action={
         <DraftStatusPill
           round={currentRound}
           pick={state.currentPick}
           onTheClock={onTheClock}
           isYourTurn={onTheClock === yourTeamSlot}
         />
-      </div>
-      {!configured && (
-        <p className="mt-2 text-body-sm leading-body-sm text-muted-foreground">
-          Using default draft settings (12 teams, PPR).{" "}
-          <Link to="/config" className="text-primary underline-offset-2 hover:underline">
-            Set up your real draft in Config
-          </Link>
-          .
-        </p>
-      )}
-      <div className="mt-6">
-        <LiveDraftBoard
-          config={config}
-          state={state}
-          markDrafted={markDrafted}
-          undo={undo}
-          reset={reset}
-          yourTeamSlot={yourTeamSlot}
-          yourRoster={yourRoster}
-          onTheClock={onTheClock}
-        />
-      </div>
-    </div>
+      }
+      description={
+        !configured && (
+          <>
+            Using default draft settings (12 teams, PPR).{" "}
+            <Link to="/config" className="text-primary underline-offset-2 hover:underline">
+              Set up your real draft in Config
+            </Link>
+            .
+          </>
+        )
+      }
+    >
+      <LiveDraftBoard
+        config={config}
+        state={state}
+        markDrafted={markDrafted}
+        undo={undo}
+        reset={reset}
+        yourTeamSlot={yourTeamSlot}
+        yourRoster={yourRoster}
+        onTheClock={onTheClock}
+      />
+    </PageHeader>
   );
 }

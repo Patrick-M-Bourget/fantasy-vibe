@@ -213,7 +213,7 @@ export function PlayerBoardToolbar({
 }) {
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center header-gap">
         <Input
           type="text"
           placeholder="Search players..."
@@ -359,7 +359,7 @@ export function PlayerBoard({
        * `sticky` here. bg-background keeps scrolled tier sections from
        * showing through once this is pinned.
        */}
-      <div className="sticky top-0 z-10 bg-background pt-4 pb-2">
+      <div className="sticky top-0 z-10 bg-background toolbar-padding">
         <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
       </div>
 

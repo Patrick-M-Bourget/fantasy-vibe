@@ -156,7 +156,7 @@ export function DraftConfigForm() {
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="grid gap-1.5">
+            <div className="grid inline-gap">
               <Label htmlFor="team-count">Number of teams</Label>
               <Select
                 value={String(config.teamCount)}
@@ -176,7 +176,7 @@ export function DraftConfigForm() {
               </Select>
             </div>
 
-            <div className="grid gap-1.5">
+            <div className="grid inline-gap">
               <Label htmlFor="pick-slot">Your pick slot</Label>
               <Select
                 value={String(config.pickSlot)}
@@ -196,7 +196,7 @@ export function DraftConfigForm() {
               </Select>
             </div>
 
-            <div className="grid gap-1.5">
+            <div className="grid inline-gap">
               <Label htmlFor="scoring-type">Scoring type</Label>
               <Select value={config.scoringType} onValueChange={handleScoringTypeChange}>
                 <SelectTrigger id="scoring-type" className="w-full">
@@ -237,7 +237,7 @@ export function DraftConfigForm() {
             {rosterOpen && (
               <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
                 {ROSTER_SLOT_FIELDS.map(({ key, label }) => (
-                  <div key={key} className="grid gap-1.5">
+                  <div key={key} className="grid inline-gap">
                     <Label htmlFor={`roster-${key}`}>{label}</Label>
                     <Input
                       id={`roster-${key}`}

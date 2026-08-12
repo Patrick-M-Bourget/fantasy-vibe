@@ -84,7 +84,7 @@ function MockDraftSetup({
           .
         </p>
 
-        <div className="grid gap-1.5">
+        <div className="grid inline-gap">
           <Label htmlFor="mock-pick-slot">Your pick slot for this run</Label>
           <Select
             value={String(pickSlot)}
@@ -147,7 +147,7 @@ function MockDraftSummary({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between header-gap">
         <h2 className="text-headline-md leading-headline-md font-headline-md">
           Mock draft complete
         </h2>
@@ -387,11 +387,11 @@ export function MockDraftSimulator({
 
       {isYourTurn ? (
         <div className="space-y-4">
-          <div className="sticky top-0 z-10 bg-background pt-4 pb-2">
+          <div className="sticky top-0 z-10 bg-background toolbar-padding">
             <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid grid-cols-1 layout-gap lg:grid-cols-[minmax(0,1fr)_320px]">
             <PlayerBoardRows
               tierGroups={board.tierGroups}
               onSelect={handleSelect}

@@ -44,7 +44,7 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * stacked mobile layout below.
  */
 const ROW_GRID_COLUMNS =
-  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:gap-3";
+  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -191,7 +191,7 @@ export function PlayerRow({
           : undefined
       }
       className={cn(
-        "rounded-base border-l-2 border-transparent px-3 py-2 text-body-sm leading-body-sm",
+        "rounded-base border-l-2 border-transparent row-padding text-body-sm leading-body-sm",
         // Border is always rendered (transparent when idle) so it never
         // shifts row width on hover -- same fixed-box-model reasoning as the
         // grid template itself. Color only, no scale/shadow: DESIGN.md's
@@ -205,7 +205,7 @@ export function PlayerRow({
       {/* Desktop: the fixed 7-column grid (see ROW_GRID_COLUMNS's comment). */}
       <div className={ROW_GRID_COLUMNS}>
         <span className="text-muted-foreground">{player.position}</span>
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 items-center row-inline-gap">
           <span className="truncate font-body-sm">{player.name}</span>
           {highlightLabel && (
             <Badge variant="outline" className="shrink-0 border-primary text-primary">
@@ -243,7 +243,7 @@ export function PlayerRow({
        */}
       <div className="flex flex-col gap-1 md:hidden">
         <div className="flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 items-center row-inline-gap">
             <span className="text-muted-foreground">{player.position}</span>
             <span className="truncate font-body-sm">{player.name}</span>
           </span>

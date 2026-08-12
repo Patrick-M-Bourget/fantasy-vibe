@@ -81,7 +81,10 @@ function benchIsFull(
  * turn." Falls back to ADP order when nobody in that position has any
  * history yet (e.g. a slate of relocated/renamed DSTs or new kickers).
  */
-function bestAtLowPriorityNeed(available: Player[], lowPriorityNeeded: Set<Position>): Player | null {
+function bestAtLowPriorityNeed(
+  available: Player[],
+  lowPriorityNeeded: Set<Position>,
+): Player | null {
   const firstEligiblePosition = available.find((p) => lowPriorityNeeded.has(p.position))?.position;
   if (!firstEligiblePosition) return null;
 
@@ -200,11 +203,17 @@ function bestAtSkillNeed(available: Player[], skillNeeded: Set<Position>): Playe
   }
 
   if (worthChasing.length === 0) return plainBest;
-  return worthChasing.reduce((best, candidate) => (candidate.valueScore > best.valueScore ? candidate : best));
+  return worthChasing.reduce((best, candidate) =>
+    candidate.valueScore > best.valueScore ? candidate : best,
+  );
 }
 
 /** The next overall pick number where it's your turn again, strictly after `currentPick`. */
-function computeNextPickNumber(currentPick: number, teamCount: number, yourTeamSlot: number): number {
+function computeNextPickNumber(
+  currentPick: number,
+  teamCount: number,
+  yourTeamSlot: number,
+): number {
   let pick = currentPick + 1;
   while (pickNumberToTeamSlot(pick, teamCount) !== yourTeamSlot) pick++;
   return pick;
@@ -219,7 +228,11 @@ export interface PlayerFlags {
 
 const NO_FLAGS: PlayerFlags = { isPositionCliff: false, wontSurviveToNextPick: false };
 
-function flagsFor(player: Player | null, available: Player[], nextPickNumber: number | null): PlayerFlags {
+function flagsFor(
+  player: Player | null,
+  available: Player[],
+  nextPickNumber: number | null,
+): PlayerFlags {
   if (!player) return NO_FLAGS;
   return {
     isPositionCliff: isPositionCliff(available, player.position),
@@ -245,7 +258,10 @@ export interface PositionalRun {
  * player recommendation, so it's surfaced as its own line rather than
  * folded into `bestValue`/`bestAtNeed`.
  */
-function detectPositionalRun(picks: DraftPick[], playerById: Map<string, Player>): PositionalRun | null {
+function detectPositionalRun(
+  picks: DraftPick[],
+  playerById: Map<string, Player>,
+): PositionalRun | null {
   const recent = picks.slice(-RUN_WINDOW_SIZE);
   if (recent.length < RUN_MIN_COUNT) return null;
 
@@ -364,12 +380,12 @@ function RecommendationLine({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex items-center justify-between header-gap">
       <div className="space-y-0.5">
         <p className="text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
           {label}
         </p>
-        <p className="flex flex-wrap items-center gap-1.5 text-body-sm leading-body-sm">
+        <p className="flex flex-wrap items-center inline-gap text-body-sm leading-body-sm">
           <span>{player ? `${player.name} -- ${player.position} ${player.team}` : "--"}</span>
           {flags.isPositionCliff && (
             <Badge variant="outline" className="shrink-0 border-primary text-primary">
@@ -437,7 +453,8 @@ export function RecommendationPanel({
           flags={recommendations.bestValueFlags}
           onSelect={onSelect}
           disabled={
-            !!recommendations.bestValue && (blockedPositions?.has(recommendations.bestValue.position) ?? false)
+            !!recommendations.bestValue &&
+            (blockedPositions?.has(recommendations.bestValue.position) ?? false)
           }
         />
         <RecommendationLine
@@ -446,14 +463,15 @@ export function RecommendationPanel({
           flags={recommendations.bestAtNeedFlags}
           onSelect={onSelect}
           disabled={
-            !!recommendations.bestAtNeed && (blockedPositions?.has(recommendations.bestAtNeed.position) ?? false)
+            !!recommendations.bestAtNeed &&
+            (blockedPositions?.has(recommendations.bestAtNeed.position) ?? false)
           }
         />
         {recommendations.positionalRun && (
-          <p className="flex items-center gap-1.5 text-body-sm leading-body-sm text-destructive">
+          <p className="flex items-center inline-gap text-body-sm leading-body-sm text-destructive">
             <TriangleAlert className="size-4 shrink-0" />
-            {recommendations.positionalRun.count} of the last {recommendations.positionalRun.window} picks
-            were {recommendations.positionalRun.position} -- run in progress
+            {recommendations.positionalRun.count} of the last {recommendations.positionalRun.window}{" "}
+            picks were {recommendations.positionalRun.position} -- run in progress
           </p>
         )}
       </CardContent>

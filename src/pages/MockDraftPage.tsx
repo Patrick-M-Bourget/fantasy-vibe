@@ -1,5 +1,6 @@
 import { DraftStatusPill } from "@/components/draft/DraftStatusPill";
 import { MockDraftSimulator } from "@/components/draft/MockDraftSimulator";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { useDraftConfig } from "@/lib/draftConfig";
 import { pickNumberToRound, pickNumberToTeamSlot } from "@/lib/draftState";
 import { isMockDraftComplete, useMockDraftState } from "@/lib/mockDraftState";
@@ -25,30 +26,32 @@ export function MockDraftPage() {
   const isYourTurn = state !== null && onTheClock === state.pickSlot;
 
   return (
-    <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="text-display-lg leading-display-lg font-display-lg">Mock Draft</h1>
-        {/* No status once setup hasn't started yet, or once the run is finished -- "Round X, Pick Y" only means something mid-run. */}
-        {state && !complete && onTheClock !== null && currentRound !== null && (
+    <PageHeader
+      title="Mock Draft"
+      action={
+        // No status once setup hasn't started yet, or once the run is finished -- "Round X, Pick Y" only means something mid-run.
+        state &&
+        !complete &&
+        onTheClock !== null &&
+        currentRound !== null && (
           <DraftStatusPill
             round={currentRound}
             pick={state.currentPick}
             onTheClock={onTheClock}
             isYourTurn={isYourTurn}
           />
-        )}
-      </div>
-      <div className="mt-6">
-        <MockDraftSimulator
-          config={config}
-          state={state}
-          startRun={startRun}
-          markDrafted={markDrafted}
-          reset={reset}
-          complete={complete}
-          isYourTurn={isYourTurn}
-        />
-      </div>
-    </div>
+        )
+      }
+    >
+      <MockDraftSimulator
+        config={config}
+        state={state}
+        startRun={startRun}
+        markDrafted={markDrafted}
+        reset={reset}
+        complete={complete}
+        isYourTurn={isYourTurn}
+      />
+    </PageHeader>
   );
 }

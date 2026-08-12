@@ -110,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
            * fixes it for every current and future sticky element, not just
            * the player board.
            */}
-          <div className="p-6">
+          <div className="page-padding">
             {/* Keyed by route so navigating away from a broken page clears the
                 error rather than a stale boundary state following you around. */}
             <ErrorBoundary key={location.pathname}>{children}</ErrorBoundary>

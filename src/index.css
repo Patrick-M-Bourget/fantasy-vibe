@@ -28,7 +28,8 @@
   --color-accent-foreground: #fafafa;
   --color-destructive: #d03b3b;
   --color-destructive-foreground: #fafafa;
-  --color-border: #ffffff1a;
+  --color-positive: #199e70;
+  --color-border: #ffffff26;
   --color-input: #ffffff26;
   --color-ring: #c98500;
   --color-chart-1: #3987e5;
@@ -42,7 +43,7 @@
   --color-sidebar-primary-foreground: #0d0d0d;
   --color-sidebar-accent: #1a1a19;
   --color-sidebar-accent-foreground: #fafafa;
-  --color-sidebar-border: #ffffff1a;
+  --color-sidebar-border: #ffffff26;
   --color-sidebar-ring: #c98500;
   --color-tier-1: #cde2fb;
   --color-tier-2: #9ec5f4;
@@ -83,6 +84,73 @@
   --radius-xl: calc(var(--radius-base) * 1.4);
 }
 
+/*
+ * Spacing roles from DESIGN.md's Spacing section -- hand-authored, not
+ * generated (the `npx @google/design.md` export above covers
+ * colors/typography/radius, not custom utility classes). Only single-CSS-
+ * property roles (padding/margin-top/gap) get a real utility; the stack-
+ * rhythm roles (stack-gap-loose/stack-gap/stack-gap-tight/micro-gap) are
+ * just documented names for Tailwind's own space-y-6/4/3/1, used directly.
+ */
+@utility page-padding {
+  padding: --spacing(6);
+}
+@utility section-gap {
+  margin-top: --spacing(6);
+}
+@utility title-gap {
+  margin-top: --spacing(2);
+}
+@utility header-gap {
+  gap: --spacing(3);
+}
+@utility inline-gap {
+  gap: --spacing(1.5);
+}
+@utility layout-gap {
+  gap: --spacing(6);
+}
+@utility toolbar-padding {
+  padding-top: --spacing(4);
+  padding-bottom: --spacing(2);
+}
+
+/* Dense (player grid only) -- see DESIGN.md's row-density Do/Don't. */
+@utility row-padding {
+  padding-block: --spacing(2);
+  padding-inline: --spacing(3);
+}
+@utility row-column-gap {
+  gap: --spacing(3);
+}
+@utility row-inline-gap {
+  gap: --spacing(1.5);
+}
+
+/*
+ * `pulse-ring` -- the one deliberate exception to DESIGN.md's "no ambient
+ * motion" rule, scoped to DraftStatusPill's `isYourTurn` state. See
+ * DESIGN.md's Motion section for why this state specifically earns it.
+ * Self-contained reduced-motion handling (rather than relying on class
+ * order against a separate `motion-reduce:` utility) so it can't silently
+ * stop respecting the preference if something else changes utility order.
+ */
+@keyframes pulse-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(201, 133, 0, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(201, 133, 0, 0);
+  }
+}
+@utility pulse-ring {
+  animation: pulse-ring 2s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 :root {
   color-scheme: dark;
 }
@@ -114,14 +182,27 @@
   }
 
   /*
+   * Glass edge-light, card only -- see DESIGN.md's Colors section. A 1px
+   * inset top highlight, not a new color: at `border`'s current 15% white
+   * a card's outline reads, but still flat. This makes it read as catching
+   * light from above instead, without touching the no-drop-shadow rule
+   * (still true: shadows barely register on a near-black page).
+   */
+  [data-slot="card"] {
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  }
+
+  /*
    * Sidebar nav items animate width/height/padding (vendor default) but not
    * color, so hover snapped instantly instead of fading. Bringing it in line
    * with DESIGN.md's Motion section (150ms ease-out for row/badge/button
    * hover) -- everything else in that bucket (button, badge, select trigger)
-   * already ships a color transition from shadcn's own defaults.
+   * already ships a color transition from shadcn's own defaults. Includes
+   * border-color for the active-item left-accent border (same idiom as
+   * PlayerRow's hover border -- see DESIGN.md's Sidebar component note).
    */
   [data-slot="sidebar-menu-button"] {
-    transition-property: color, background-color;
+    transition-property: color, background-color, border-color;
     transition-duration: 150ms;
     transition-timing-function: ease-out;
   }
