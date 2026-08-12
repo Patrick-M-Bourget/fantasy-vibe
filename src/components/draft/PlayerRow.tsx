@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
 export type SortColumn = "POS" | "PLAYER" | "PPG" | "ADP" | "TEAM" | "BYE";
 export type SortDirection = "asc" | "desc";
 
-const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
+/** Exported so PlayerBoard's mobile sort control (a Select, standing in for the column-header buttons hidden below `md`) can build its options from the same list. */
+export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
   { key: "POS", label: "POS" },
   { key: "PLAYER", label: "PLAYER" },
   { key: "PPG", label: "PPG" },
@@ -33,9 +34,17 @@ const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * edge explicitly, since grid's default resolves differently depending on
  * whether a cell's content has its own explicit width (the Badge does, via
  * `w-fit`) or not.
+ *
+ * `hidden md:grid`: seven fixed-width columns plus gaps run well past a
+ * phone's viewport width, forcing the whole row into horizontal scroll --
+ * there's no fluid reflow that keeps six numeric/text columns legible at
+ * 375px. Below `md` (768px, this app's one existing breakpoint -- see
+ * `use-mobile.ts`), this template -- and everything using it, including
+ * `PlayerRowHeader` -- disappears entirely in favor of PlayerRow's own
+ * stacked mobile layout below.
  */
 const ROW_GRID_COLUMNS =
-  "grid grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_6.5rem] items-center justify-items-start gap-3";
+  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:gap-3";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -171,7 +180,6 @@ export function PlayerRow({
           : undefined
       }
       className={cn(
-        ROW_GRID_COLUMNS,
         "rounded-base border-l-2 border-transparent px-3 py-2 text-body-sm leading-body-sm",
         // Border is always rendered (transparent when idle) so it never
         // shifts row width on hover -- same fixed-box-model reasoning as the
@@ -182,28 +190,63 @@ export function PlayerRow({
         highlightLabel && "border-primary bg-primary/10",
       )}
     >
-      <span className="text-muted-foreground">{player.position}</span>
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span className="truncate font-body-sm">{player.name}</span>
+      {/* Desktop: the fixed 7-column grid (see ROW_GRID_COLUMNS's comment). */}
+      <div className={ROW_GRID_COLUMNS}>
+        <span className="text-muted-foreground">{player.position}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-body-sm">{player.name}</span>
+          {highlightLabel && (
+            <Badge variant="outline" className="shrink-0 border-primary text-primary">
+              {highlightLabel}
+            </Badge>
+          )}
+        </span>
+        <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
+        <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
+        <span className="text-muted-foreground">{player.team}</span>
+        <span className="text-muted-foreground">
+          {player.byeWeek !== null ? `Bye ${player.byeWeek}` : "--"}
+        </span>
+        {player.injuryStatus ? (
+          <Badge variant="destructive" className="w-fit">
+            {player.injuryStatus}
+          </Badge>
+        ) : (
+          <span />
+        )}
+      </div>
+
+      {/*
+       * Mobile: stacked card standing in for the same seven fields --
+       * position + name + highlight badge on their own line (room to breathe
+       * since there's no column to keep them aligned with), the remaining
+       * four numeric/text fields collapsed into one muted summary line, and
+       * the injury badge floated to the far right of the top line where a
+       * thumb-scanning eye lands first.
+       */}
+      <div className="flex flex-col gap-1 md:hidden">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="text-muted-foreground">{player.position}</span>
+            <span className="truncate font-body-sm">{player.name}</span>
+          </span>
+          {player.injuryStatus && (
+            <Badge variant="destructive" className="w-fit shrink-0">
+              {player.injuryStatus}
+            </Badge>
+          )}
+        </div>
         {highlightLabel && (
-          <Badge variant="outline" className="shrink-0 border-primary text-primary">
+          <Badge variant="outline" className="w-fit shrink-0 border-primary text-primary">
             {highlightLabel}
           </Badge>
         )}
-      </span>
-      <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
-      <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
-      <span className="text-muted-foreground">{player.team}</span>
-      <span className="text-muted-foreground">
-        {player.byeWeek !== null ? `Bye ${player.byeWeek}` : "--"}
-      </span>
-      {player.injuryStatus ? (
-        <Badge variant="destructive" className="w-fit">
-          {player.injuryStatus}
-        </Badge>
-      ) : (
-        <span />
-      )}
+        <span className="text-muted-foreground">
+          PPG {formatDecimal(player.pointsPerGame)} &middot; ADP {formatDecimal(player.adpValue)}{" "}
+          &middot; {player.team}
+          {player.byeWeek !== null ? ` · Bye ${player.byeWeek}` : ""}
+        </span>
+      </div>
     </div>
   );
 }

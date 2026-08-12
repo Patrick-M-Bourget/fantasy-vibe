@@ -1,8 +1,17 @@
 import { useMemo, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TierBadge } from "@/components/draft/TierBadge";
-import { PlayerRow, PlayerRowHeader } from "@/components/draft/PlayerRow";
+import { PlayerRow, PlayerRowHeader, SORTABLE_COLUMNS } from "@/components/draft/PlayerRow";
 import type { SortColumn, SortDirection } from "@/components/draft/PlayerRow";
 import type { Recommendations } from "@/components/draft/RecommendationPanel";
 import type { Player, Position } from "@/lib/types";
@@ -227,7 +236,39 @@ export function PlayerBoardToolbar({
         </Tabs>
       </div>
       {showColumnHeader && (
-        <PlayerRowHeader sortColumn={sortColumn} sortDirection={sortDirection} onSort={onSort} />
+        <>
+          <PlayerRowHeader sortColumn={sortColumn} sortDirection={sortDirection} onSort={onSort} />
+          {/*
+           * Mobile stand-in for the column header's sort buttons -- that
+           * header (and its per-column click targets) is hidden below `md`
+           * along with the rest of the fixed-width grid it belongs to (see
+           * PlayerRow.tsx), so without this, sort would be stuck on
+           * whichever column loaded first for anyone on a phone or tablet.
+           */}
+          <div className="flex items-center gap-2 md:hidden">
+            <Select value={sortColumn} onValueChange={(v) => onSort(v as SortColumn)}>
+              <SelectTrigger className="w-32" aria-label="Sort by">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SORTABLE_COLUMNS.map(({ key, label }) => (
+                  <SelectItem key={key} value={key}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => onSort(sortColumn)}
+              aria-label={sortDirection === "asc" ? "Sort descending" : "Sort ascending"}
+            >
+              {sortDirection === "asc" ? <ChevronUp /> : <ChevronDown />}
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );
