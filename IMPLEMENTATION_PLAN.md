@@ -227,6 +227,80 @@ this pass had no new business logic to stress-test the way Phase 3's simulator d
 so the review focus was correctness of composition/wiring, not algorithmic edge
 cases.
 
+## Phase 3.6 — Real DST/K scoring & recommendation timing fix — done
+
+Prompted by real-usage feedback: DST was sometimes recommended before a real
+skill-position need was actually gone, and DST/K recommendations had no
+independent opinion of their own -- both traced back to the same root cause
+(DST/K had zero computed stats since Phase 1, 100% ADP-driven), plus a
+separate timing bug in exactly when DST/K become eligible at all.
+
+- **Real DST/K historical scoring (`types.ts`, `scoring.ts`, `refresh-data.ts`):**
+  DST/K previously had an empty `seasonStats` array by design and ranked via
+  100% ADP, with no independent signal of their own. Researched real data
+  availability first: nflverse's `stats_team_week_<year>.csv` release (same
+  free, already-used host) carries real team-defense stats (sacks,
+  interceptions, fumble recoveries, defensive/special-teams TDs, safeties)
+  and its own kicking columns; the schedule file already pulled for bye
+  weeks (`schedules/games.csv`) carries `home_score`/`away_score`, exactly
+  what's needed for DST's points-allowed. Kicking stats turned out to be
+  attributed **per-player** (keyed by `player_id`/gsis_id) in the same
+  `stats_player_week` file skill positions already use, not per-team --
+  found while researching, corrected before building rather than after.
+  Added `DstSeasonStats`/`KickerSeasonStats` (`types.ts`), real point
+  formulas (`scoring.ts`: sacks/INT/fumble-recovery/TD/safety points +
+  points-allowed tier brackets for DST, distance-tiered FG + PAT for K, both
+  standard-platform defaults), and a full aggregation pipeline
+  (`refresh-data.ts`: a new `stats_team_week` fetch for DST, kicker rows
+  folded into the existing player-week aggregation pass, `games.csv`'s
+  scores joined by `game_id` for points-allowed). Found and fixed a
+  pre-existing, unrelated bug as a side effect: nflverse uses "LA" for the
+  Rams in both files it publishes, while Sleeper uses "LAR" -- this had
+  silently broken bye weeks for every Rams player (Stafford, Adams, ...)
+  since Phase 1, invisible until DST's own team-keyed join needed the same
+  abbreviation to resolve correctly. Fixed with one alias map
+  (`normalizeNflverseTeam`), applied to both bye weeks and DST stats.
+- **DST/K deliberately excluded from VORP itself (`rankings.ts`):** the
+  first attempt gave DST/K a real VORP on equal footing with skill
+  positions, blended 50/50 with ADP the same way. A stress test (60 full
+  simulated mock drafts against real data, reusing the same per-slot-fill
+  methodology from Phase 3's independent review) caught bots drafting a
+  defense as early as **round 2** -- not a code bug, a premise bug:
+  year-over-year defensive/kicking stats are far less predictive than
+  skill-position stats (a real, well-documented fantasy-analytics fact),
+  so a defense that had one good season looked like a legitimately good
+  pick when it isn't. Reverted: `valueScore`/`vorp`/tiering stay 100%
+  ADP-only for DST/K (`STATS_ELIGIBLE_POSITIONS` is QB/RB/WR/TE only, as
+  originally), matching real crowd behavior, which correctly discounts
+  them regardless of raw quality. `Player.pointsPerGame` is still computed
+  for DST/K (via `computePointsPerGame`'s dispatch) for the next item to use.
+- **Recommendation timing fix (`RecommendationPanel.tsx`):** the actual bug
+  a real draft surfaced. `bestAtNeed` previously allowed DST/K into
+  contention the moment every **starting** skill slot was full -- but
+  starting slots can fill many rounds before bench (handcuffs/upside
+  stashes) does, so DST/K could get recommended 6+ rounds before real
+  strategy's "wait until the final two rounds" rule. Added `benchIsFull`
+  (bench must be full too, not just starting slots) -- mathematically
+  equivalent to `simulator.ts`'s existing `openRequiredSlots`-based "no
+  slack left" check (`picksRemaining <= requiredSlotsOpen` reduces to
+  exactly "bench is full"), so this doesn't introduce a second,
+  independently-drifting rule; bots inherit the same fix for free through
+  the shared `getRecommendations` call. Once eligible, `bestAtLowPriorityNeed`
+  now picks the best DST **or** K by real per-game production within
+  whichever position ADP ranks first (matching real strategy's "DST before
+  K" convention, which ADP already reflects) -- real stats break ties
+  within a position; they don't override ADP's position ordering or
+  compete cross-position the way skill-position VORP does.
+- **Verification:** re-ran the same real-data stress test after the VORP
+  revert -- 0 premature DST/K picks (down from 2355, some in round 2) across
+  60 full mock drafts, 0 per-slot-fill failures. Unit tests added:
+  `scoring.test.ts` (DST/K point formulas + recency-weighted PPG),
+  `rankings.test.ts` (pointsPerGame computed but vorp stays null for DST/K;
+  valueScore still ADP-only even with conflicting real-stats signals),
+  `RecommendationPanel.test.ts` (the bench-fullness gate; the within-position
+  real-stats tie-break; DST-before-K ordering holding even when K's real
+  stats are better).
+
 ## Data model (shared across phases)
 
 ```
