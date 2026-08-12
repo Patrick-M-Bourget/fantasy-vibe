@@ -5,6 +5,7 @@ import {
   PlayerBoardToolbar,
   usePlayerBoard,
 } from "@/components/draft/PlayerBoard";
+import { PickLog } from "@/components/draft/PickLog";
 import { RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
@@ -110,6 +111,7 @@ export function LiveDraftBoard({
     () => buildRankings(staticPlayers, config, statuses),
     [config, statuses],
   );
+  const playerById = useMemo(() => new Map(rankedPlayers.map((p) => [p.id, p])), [rankedPlayers]);
 
   const draftedIds = useMemo(() => new Set(state.picks.map((p) => p.playerId)), [state.picks]);
   const availablePlayers = useMemo(
@@ -275,6 +277,21 @@ export function LiveDraftBoard({
             rosterSlots={config.rosterSlots}
           />
           <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
+          {/*
+           * Undo removes the most recent pick with no on-screen confirmation
+           * of what that pick even was -- this is the only place in Live
+           * Draft to see pick history at all, matching Mock Draft's PickLog.
+           * Bounded height (max-h-96, inherited from PickLog itself) keeps
+           * this from growing the sticky sidebar past the viewport on a long
+           * draft.
+           */}
+          <PickLog
+            picks={state.picks}
+            teamCount={config.teamCount}
+            yourTeamSlot={yourTeamSlot}
+            playerById={playerById}
+            emptyMessage="No picks logged yet."
+          />
         </div>
       </div>
     </div>

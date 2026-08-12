@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { DraftStatusPill } from "@/components/draft/DraftStatusPill";
 import { LiveDraftBoard } from "@/components/draft/LiveDraftBoard";
 import { hasSavedDraftConfig, useDraftConfig } from "@/lib/draftConfig";
 import { pickNumberToRound, pickNumberToTeamSlot, useLiveDraftState } from "@/lib/draftState";
@@ -25,10 +26,12 @@ export function LiveDraftPage() {
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h1 className="text-display-lg leading-display-lg font-display-lg">Live Draft</h1>
-        <p className="text-body-sm leading-body-sm text-muted-foreground">
-          Round {currentRound}, Pick {state.currentPick} -- on the clock: Team {onTheClock}
-          {onTheClock === yourTeamSlot ? " (you)" : ""}
-        </p>
+        <DraftStatusPill
+          round={currentRound}
+          pick={state.currentPick}
+          onTheClock={onTheClock}
+          isYourTurn={onTheClock === yourTeamSlot}
+        />
       </div>
       {!configured && (
         <p className="mt-2 text-body-sm leading-body-sm text-muted-foreground">
