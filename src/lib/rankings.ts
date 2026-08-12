@@ -1,15 +1,54 @@
-import { calculatePointsPerGame } from "@/lib/scoring";
+import {
+  calculateDstPointsPerGame,
+  calculateKickerPointsPerGame,
+  calculatePointsPerGame,
+} from "@/lib/scoring";
 import type {
   DraftConfig,
   Player,
   Position,
+  ScoringType,
   SleeperPlayerStatus,
   StaticPlayerRecord,
   SupportedTeamCount,
 } from "@/lib/types";
 
-/** Positions with computed per-season stats in v1; DST/K always fall back to ADP-only. */
+/**
+ * Positions VORP gets computed for -- QB/RB/WR/TE only. DST/K deliberately
+ * excluded: giving them a real VORP on equal footing with skill positions
+ * was tried and reverted (see IMPLEMENTATION_PLAN.md) -- year-over-year
+ * defensive/kicking stats are far less predictive than skill-position stats
+ * (a real, well-documented fantasy-analytics fact, not a data-quality
+ * artifact), so blending them 50/50 with ADP the way skill positions do
+ * made bots draft a defense as early as round 2 in a stress test -- treating
+ * "had a good season last year" as strongly predictive when it barely is.
+ * `Player.pointsPerGame` is still computed for DST/K (via
+ * `computePointsPerGame` below) for `RecommendationPanel`'s within-position
+ * tie-break -- only cross-position VORP/valueScore/tiering stays ADP-only
+ * for them, matching real draft-strategy consensus.
+ */
 const STATS_ELIGIBLE_POSITIONS: readonly Position[] = ["QB", "RB", "WR", "TE"];
+
+/**
+ * Dispatches to the right position's points-per-game formula -- computed for
+ * every position (including DST/K, despite them being excluded from VORP
+ * above) since `Player.pointsPerGame` itself is a general field other
+ * consumers read directly (`RecommendationPanel`'s DST/K tie-break, the
+ * player board's PPG column). Falls back to null (same as an empty
+ * `seasonStats` array) for a rookie, a relocated/renamed DST with no
+ * history, or a kicker who just changed teams -- `buildRankings` already has
+ * a null-pointsPerGame fallback path (ADP alone) that every position shares.
+ */
+function computePointsPerGame(record: StaticPlayerRecord, scoringType: ScoringType): number | null {
+  switch (record.position) {
+    case "DST":
+      return calculateDstPointsPerGame(record.dstSeasonStats);
+    case "K":
+      return calculateKickerPointsPerGame(record.kickerSeasonStats);
+    default:
+      return calculatePointsPerGame(record.seasonStats, scoringType);
+  }
+}
 
 /** FFC only publishes ADP for these team counts (verified live) -- see types.ts. */
 const SUPPORTED_TEAM_COUNTS: readonly SupportedTeamCount[] = [8, 10, 12, 14];
@@ -36,7 +75,9 @@ interface PpgEntry {
 /**
  * Position-specific replacement-level baselines (in points-per-game),
  * derived from roster construction x team count. FLEX is split evenly
- * between RB and WR only -- QB and TE get no flex share.
+ * between RB and WR only -- QB and TE get no flex share. DST/K have no
+ * baseline at all -- they're excluded from VORP entirely, see
+ * STATS_ELIGIBLE_POSITIONS's doc comment above.
  */
 function computeReplacementValues(
   ppgEntries: PpgEntry[],
@@ -203,16 +244,23 @@ function assignTiers(count: number, boundaries: number[]): number[] {
 
 /**
  * VORP + ADP blend, per FR1.3 / IMPLEMENTATION_PLAN.md:
- * 1. pointsPerGame per player from scoring.ts.
- * 2. VORP per stats-eligible position (QB/RB/WR/TE with non-null pointsPerGame),
- *    against a replacement baseline derived from roster construction x team count.
+ * 1. pointsPerGame per player from scoring.ts -- every position now has a
+ *    real formula (DST/K included, via `computePointsPerGame`'s dispatch;
+ *    see scoring.ts's `calculateDstSeasonPoints`/`calculateKickerSeasonPoints`).
+ *    Computed for all six positions regardless of step 2 below.
+ * 2. VORP for QB/RB/WR/TE only, against a replacement baseline derived from
+ *    roster construction x team count -- DST/K deliberately excluded from
+ *    VORP itself; see STATS_ELIGIBLE_POSITIONS's doc comment for why
+ *    (year-over-year defensive/kicking stats aren't predictive enough to
+ *    compete with skill-position VORP without badly overrating them).
  * 3. ADP value among players with a non-null ADP for the configured scoring type,
  *    read from the team-count bucket nearest config.teamCount (8/10/12/14 -- FFC
  *    has no data for the others).
- * 4. Blend: 50/50 z-scored VORP + z-scored (inverted) ADP when both exist; 100%
- *    of whichever one exists otherwise (rookies/DST/K/anyone missing one side);
- *    excluded entirely when neither exists. Z-scores, not rank positions -- see
- *    zScoreMap's doc comment for why rank-blending breaks tiering.
+ * 4. Blend: 50/50 z-scored VORP + z-scored (inverted) ADP when both exist
+ *    (QB/RB/WR/TE only); 100% ADP otherwise (DST/K always, plus rookies or
+ *    anyone else missing a computed VORP); excluded entirely when neither
+ *    exists. Z-scores, not rank positions -- see zScoreMap's doc comment for
+ *    why rank-blending breaks tiering.
  * 5. Sort descending by valueScore.
  * 6. Tier via 1D k-means on the sorted valueScore distribution (<=6 tiers) --
  *    see `computeTierBoundaries`'s doc comment for why this replaced an
@@ -227,7 +275,7 @@ export function buildRankings(
 
   const ppgEntries: PpgEntry[] = records.map((record) => ({
     record,
-    pointsPerGame: calculatePointsPerGame(record.seasonStats, config.scoringType),
+    pointsPerGame: computePointsPerGame(record, config.scoringType),
   }));
 
   const replacementValues = computeReplacementValues(ppgEntries, config);

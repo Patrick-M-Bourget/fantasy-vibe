@@ -96,6 +96,8 @@ const records: StaticPlayerRecord[] = [
     team: "AAA",
     adp: adp(1),
     seasonStats: [season({ rushYards: 180 })], // 180/10 = 18 ppg
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: 5,
   },
   {
@@ -105,6 +107,8 @@ const records: StaticPlayerRecord[] = [
     team: "BBB",
     adp: adp(2),
     seasonStats: [season({ recYards: 160 })], // 160/10 = 16 ppg
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: 6,
   },
   {
@@ -113,7 +117,9 @@ const records: StaticPlayerRecord[] = [
     position: "DST",
     team: "CCC",
     adp: adp(3),
-    seasonStats: [], // DST: no computed stats in v1
+    seasonStats: [], // DST doesn't use this field at all -- see dstSeasonStats
+    dstSeasonStats: [], // deliberately empty -- ADP-only fallback keeps this fixture's hand-derived math intact
+    kickerSeasonStats: [],
     byeWeek: 7,
   },
   {
@@ -123,6 +129,8 @@ const records: StaticPlayerRecord[] = [
     team: "DDD",
     adp: adp(4),
     seasonStats: [season({ passYards: 500 })], // 500/25 = 20 ppg
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: 8,
   },
   {
@@ -132,6 +140,8 @@ const records: StaticPlayerRecord[] = [
     team: "EEE",
     adp: adp(5),
     seasonStats: [season({ rushYards: 60 })], // 60/10 = 6 ppg
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: 9,
   },
   {
@@ -141,6 +151,8 @@ const records: StaticPlayerRecord[] = [
     team: "FFF",
     adp: adp(6),
     seasonStats: [season({ recYards: 40 })], // 40/10 = 4 ppg
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: 10,
   },
   {
@@ -150,6 +162,8 @@ const records: StaticPlayerRecord[] = [
     team: "GGG",
     adp: adp(7),
     seasonStats: [season({ recYards: 120 })], // 120/10 = 12 ppg
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: 11,
   },
   {
@@ -159,6 +173,8 @@ const records: StaticPlayerRecord[] = [
     team: "HHH",
     adp: adp(8),
     seasonStats: [], // rookie: no prior-season stats
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: 12,
   },
   {
@@ -167,7 +183,9 @@ const records: StaticPlayerRecord[] = [
     position: "K",
     team: "III",
     adp: adp(9),
-    seasonStats: [], // K: no computed stats in v1
+    seasonStats: [], // K doesn't use this field at all -- see kickerSeasonStats
+    dstSeasonStats: [],
+    kickerSeasonStats: [], // deliberately empty -- ADP-only fallback keeps this fixture's hand-derived math intact
     byeWeek: 13,
   },
 ];
@@ -283,6 +301,8 @@ describe("buildRankings -- tiering stays balanced at real scale (regression)", (
     team: "AAA",
     adp: adp(i + 1),
     seasonStats: [],
+    dstSeasonStats: [],
+    kickerSeasonStats: [],
     byeWeek: null,
   }));
 
@@ -331,6 +351,8 @@ describe("buildRankings -- vorp-only fallback (spec gap-fill)", () => {
       team: "AAA",
       adp: adp(1),
       seasonStats: [season({ rushYards: 100 })], // 10 ppg
+      dstSeasonStats: [],
+      kickerSeasonStats: [],
       byeWeek: 1,
     },
     {
@@ -340,6 +362,8 @@ describe("buildRankings -- vorp-only fallback (spec gap-fill)", () => {
       team: "BBB",
       adp: adp(null), // unranked in this format
       seasonStats: [season({ rushYards: 50 })], // 5 ppg
+      dstSeasonStats: [],
+      kickerSeasonStats: [],
       byeWeek: 2,
     },
   ];
@@ -352,6 +376,112 @@ describe("buildRankings -- vorp-only fallback (spec gap-fill)", () => {
     expect(noAdp?.adpRank).toBeNull();
     expect(noAdp?.vorp).not.toBeNull();
     expect(noAdp?.valueScore).not.toBeNull();
+  });
+});
+
+describe("buildRankings -- DST/K get real pointsPerGame but deliberately no VORP", () => {
+  // computePointsPerGame's dispatch (rankings.ts) computes real DST/K
+  // per-game points from dstSeasonStats/kickerSeasonStats -- that part
+  // works for every position. But VORP itself stays QB/RB/WR/TE-only by
+  // design: giving DST/K a real VORP was tried and reverted after a stress
+  // test showed it made a bot draft a defense in round 2 (year-over-year
+  // defensive/kicking stats aren't predictive enough to compete with
+  // skill-position VORP -- see STATS_ELIGIBLE_POSITIONS's doc comment).
+  // pointsPerGame stays available for RecommendationPanel's DST/K
+  // within-position tie-break instead of driving cross-position ranking.
+  const config: DraftConfig = {
+    teamCount: 2,
+    pickSlot: 1,
+    scoringType: "standard",
+    rosterSlots: { QB: 0, RB: 0, WR: 0, TE: 0, FLEX: 0, DST: 1, K: 1, BENCH: 0 },
+  };
+
+  function dst(id: string, sacks: number, adpValue: number): StaticPlayerRecord {
+    return {
+      id,
+      name: id,
+      position: "DST",
+      team: id.toUpperCase(),
+      adp: adp(adpValue),
+      seasonStats: [],
+      dstSeasonStats: [
+        {
+          season: 2025,
+          gamesPlayed: 1,
+          sacks,
+          interceptions: 0,
+          fumbleRecoveries: 0,
+          defensiveTds: 0,
+          specialTeamsTds: 0,
+          safeties: 0,
+          pointsAllowedByTier: {
+            shutout: 0,
+            oneToSix: 0,
+            sevenToThirteen: 0,
+            fourteenToTwenty: 0,
+            twentyOneToTwentySeven: 0,
+            twentyEightToThirtyFour: 0,
+            thirtyFivePlus: 0,
+          },
+        },
+      ],
+      kickerSeasonStats: [],
+      byeWeek: null,
+    };
+  }
+
+  function kicker(id: string, patMade: number, adpValue: number): StaticPlayerRecord {
+    return {
+      id,
+      name: id,
+      position: "K",
+      team: "ZZZ",
+      adp: adp(adpValue),
+      seasonStats: [],
+      dstSeasonStats: [],
+      kickerSeasonStats: [{ season: 2025, gamesPlayed: 1, patMade, fgMade0to39: 0, fgMade40to49: 0, fgMade50Plus: 0 }],
+      byeWeek: null,
+    };
+  }
+
+  // dst-good: 5 sacks -> 5 ppg. dst-replacement: 1 sack -> 1 ppg (the
+  // replacement baseline, since replacementCount = teamCount*DST slots = 2,
+  // picking the 2nd-best of a 2-player pool). Same shape for kickers via PATs.
+  const records: StaticPlayerRecord[] = [
+    dst("dst-good", 5, 1),
+    dst("dst-replacement", 1, 3),
+    kicker("k-good", 5, 2),
+    kicker("k-replacement", 1, 4),
+  ];
+
+  it("computes real pointsPerGame for a DST from dstSeasonStats, but leaves vorp null", () => {
+    const players = buildRankings(records, config);
+    const dstGood = players.find((p) => p.id === "dst-good");
+    expect(dstGood?.pointsPerGame).toBe(5); // 5 sacks * 1pt / 1 game
+    expect(dstGood?.vorp).toBeNull();
+  });
+
+  it("computes real pointsPerGame for a kicker from kickerSeasonStats, but leaves vorp null", () => {
+    const players = buildRankings(records, config);
+    const kGood = players.find((p) => p.id === "k-good");
+    expect(kGood?.pointsPerGame).toBe(5); // 5 PATs * 1pt / 1 game
+    expect(kGood?.vorp).toBeNull();
+  });
+
+  it("ranks DST by ADP alone, not real stats -- a worse defense with better ADP still outranks a better defense with worse ADP", () => {
+    // Deliberately conflicting signals: bad-stats-good-adp has the WORSE
+    // sack total but the BETTER (lower) ADP value; good-stats-bad-adp is the
+    // reverse. If DST's valueScore were still influenced by real stats,
+    // good-stats-bad-adp could win here -- it doesn't, because DST/K are
+    // 100% ADP for valueScore, full stop.
+    const conflicting: StaticPlayerRecord[] = [
+      dst("bad-stats-good-adp", 1, 1),
+      dst("good-stats-bad-adp", 10, 5),
+    ];
+    const players = buildRankings(conflicting, config);
+    const badStatsGoodAdp = players.find((p) => p.id === "bad-stats-good-adp")!;
+    const goodStatsBadAdp = players.find((p) => p.id === "good-stats-bad-adp")!;
+    expect(badStatsGoodAdp.valueScore).toBeGreaterThan(goodStatsBadAdp.valueScore);
   });
 });
 
