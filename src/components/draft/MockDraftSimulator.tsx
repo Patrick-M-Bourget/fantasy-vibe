@@ -36,6 +36,7 @@ import { pickNumberToRound, pickNumberToTeamSlot, rosterIdsForTeamSlot } from "@
 import { simulateBotPick } from "@/lib/simulator";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
+import { staticPlayers } from "@/lib/staticPlayers";
 import type {
   DraftConfig,
   DraftPick,
@@ -43,19 +44,7 @@ import type {
   Player,
   ScoringType,
   SleeperPlayerStatus,
-  StaticPlayerRecord,
 } from "@/lib/types";
-
-/**
- * Loaded via `import.meta.glob` rather than a static `import`, same pattern
- * as CheatSheet.tsx/LiveDraftBoard.tsx -- must not crash (or fail typecheck)
- * if `refresh-data.ts` hasn't been run yet.
- */
-const playerModules = import.meta.glob("../../data/players.json", { eager: true }) as Record<
-  string,
-  { default: StaticPlayerRecord[] }
->;
-const staticPlayers: StaticPlayerRecord[] = Object.values(playerModules)[0]?.default ?? [];
 
 const SCORING_LABEL: Record<ScoringType, string> = {
   standard: "Standard",

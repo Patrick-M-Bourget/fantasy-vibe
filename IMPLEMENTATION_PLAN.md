@@ -45,7 +45,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - `scoring.ts` computes fantasy points per player from the aggregated per-season stats under the selected scoring format (Standard/Half/PPR) — one linear formula, applied client-side, not duplicated between the refresh script and the app
 - `rankings.ts` converts points to **Value Over Replacement (VORP)** per position first — replacement-level baseline derived from roster construction × team count — **before** blending with ADP rank. Raw points aren't comparable across positions (a top QB scores far more than a top TE), but ADP already reflects positional scarcity implicitly, so blending raw points directly against ADP rank would double-count scarcity inconsistently. VORP fixes that.
 - Rookies have no prior-season stats, so no computed VORP — the blend falls back to ADP alone for them rather than defaulting to zero (which would bury a first-round rookie at the bottom of the sheet, visibly wrong)
-- Group into tiers via gap-detection in the VORP+ADP value-score distribution (VBD-style cliffs), computed **overall** across positions since VORP is what makes the score cross-position-comparable in the first place
+- Group into tiers via 1D k-means clustering on the VORP+ADP value-score distribution (up to 6 clusters), computed **overall** across positions since VORP is what makes the score cross-position-comparable in the first place. Originally built as gap-detection ("largest gaps" between consecutive scores); replaced after that approach broke down at real scale — see `.agent/memory/lessons.md`.
 
 **FR1.4 — Cheat sheet view** (`CheatSheet` wrapping `PlayerBoard`, tier-grouped sections, built on shadcn `badge`/`tabs`/`separator`)
 
@@ -261,7 +261,7 @@ fantasy-vibe/
       utils.ts                # shadcn cn()
       sleeper.ts
       scoring.ts               # points-per-game under Standard/Half/PPR from aggregated stats
-      rankings.ts              # VORP + ADP blend, tier gap-detection
+      rankings.ts              # VORP + ADP blend, k-means tiering
       draftState.ts            # ordered picks[], derived roster/turn views, undo, localStorage (Phase 2)
       simulator.ts             # Phase 3 -- calls rankings.ts's recommendation fn + injected randomness, no separate valuation logic
     components/
@@ -295,7 +295,7 @@ fantasy-vibe/
 - `npx tsc -b && npx eslint .` clean after each phase.
 - Unit tests before marking each phase done:
   - `scoring.ts` — point calculations per format
-  - `rankings.ts` — VORP computation against a known fixture, tier gap-detection, and the rookie (no-stats) fallback path
+  - `rankings.ts` — VORP computation against a known fixture, k-means tier clustering, and the rookie (no-stats) fallback path
   - `draftState.ts` — pick tracking, undo, the `localStorage` round-trip, and separately the **snake-order math** — an off-by-one here is easy to introduce and would silently mis-attribute every even round
 - Manual dev-server pass per phase: 0. Load the app twice in a row → second load reads Sleeper data from `localStorage` (no second 14MB network fetch); click "Refresh now" → forces a refetch and updates the timestamp; inspect `sleeperPlayerCache` in devtools to confirm it holds the filtered subset, not the raw dump
   1. Config form → cheat sheet tiers visibly differ between Standard and PPR; a known elite TE should out-rank a mediocre QB somewhere reasonable (VORP sanity check, not raw-points order)

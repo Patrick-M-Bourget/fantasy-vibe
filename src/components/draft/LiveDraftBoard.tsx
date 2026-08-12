@@ -32,19 +32,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { LiveDraftStateActions } from "@/lib/draftState";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
-import type { DraftConfig, Player, SleeperPlayerStatus, StaticPlayerRecord } from "@/lib/types";
-
-/**
- * Loaded via `import.meta.glob` rather than a static `import`, same pattern
- * as CheatSheet.tsx -- must not crash (or fail typecheck) if
- * `refresh-data.ts` hasn't been run yet. Zero matches resolves to an empty
- * array either way.
- */
-const playerModules = import.meta.glob("../../data/players.json", { eager: true }) as Record<
-  string,
-  { default: StaticPlayerRecord[] }
->;
-const staticPlayers: StaticPlayerRecord[] = Object.values(playerModules)[0]?.default ?? [];
+import { staticPlayers } from "@/lib/staticPlayers";
+import type { DraftConfig, Player, SleeperPlayerStatus } from "@/lib/types";
 
 /**
  * Phase 2 composition (FR2.1-FR2.5): loads static/live player data + rankings

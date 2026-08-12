@@ -2,9 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { bucketRoster } from "@/components/draft/RosterPanel";
 import type { DraftConfig, Player, Position } from "@/lib/types";
-
-/** Positions eligible to fill a FLEX slot -- kept in sync with RosterPanel's bucketing. */
-const FLEX_ELIGIBLE_POSITIONS: readonly Position[] = ["RB", "WR", "TE"];
+import { FLEX_ELIGIBLE_POSITIONS } from "@/lib/types";
 
 /**
  * DST/K never get a real VORP (rankings.ts has no scoring formula or stat

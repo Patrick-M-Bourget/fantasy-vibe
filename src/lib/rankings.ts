@@ -214,7 +214,9 @@ function assignTiers(count: number, boundaries: number[]): number[] {
  *    excluded entirely when neither exists. Z-scores, not rank positions -- see
  *    zScoreMap's doc comment for why rank-blending breaks tiering.
  * 5. Sort descending by valueScore.
- * 6. Tier via the 5 largest gaps in the sorted valueScore distribution (<=6 tiers).
+ * 6. Tier via 1D k-means on the sorted valueScore distribution (<=6 tiers) --
+ *    see `computeTierBoundaries`'s doc comment for why this replaced an
+ *    earlier "largest gaps" approach that broke down at real scale.
  */
 export function buildRankings(
   records: StaticPlayerRecord[],

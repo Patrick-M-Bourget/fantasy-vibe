@@ -13,6 +13,15 @@ export interface RosterSlots {
   BENCH: number;
 }
 
+/**
+ * Positions eligible to fill a FLEX slot -- shared by `RosterPanel`'s
+ * bucketing and `RecommendationPanel`'s need-check, which both need the exact
+ * same eligibility rule (previously two independently-defined copies of this
+ * same array, one commented "kept in sync with RosterPanel's bucketing" --
+ * the two could still have silently drifted apart).
+ */
+export const FLEX_ELIGIBLE_POSITIONS: readonly Position[] = ["RB", "WR", "TE"];
+
 export const DEFAULT_ROSTER_SLOTS: RosterSlots = {
   QB: 1,
   RB: 2,

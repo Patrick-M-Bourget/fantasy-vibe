@@ -1,12 +1,10 @@
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Player, Position, RosterSlots } from "@/lib/types";
+import { FLEX_ELIGIBLE_POSITIONS } from "@/lib/types";
 
 /** Named position slots that map 1:1 onto `Player.position` -- everything in `RosterSlots` except FLEX/BENCH. */
 const NAMED_SLOT_KEYS: readonly Position[] = ["QB", "RB", "WR", "TE", "DST", "K"];
-
-/** Positions eligible to fill a FLEX slot, per PRD.md/IMPLEMENTATION_PLAN.md. */
-const FLEX_ELIGIBLE_POSITIONS: readonly Position[] = ["RB", "WR", "TE"];
 
 const SLOT_DISPLAY_ORDER: { key: keyof RosterSlots; label: string }[] = [
   { key: "QB", label: "QB" },
