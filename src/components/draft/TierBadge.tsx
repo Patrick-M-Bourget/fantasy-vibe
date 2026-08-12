@@ -1,4 +1,9 @@
 import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+/** Same for every tier -- what varies is which quality band a given number lands in, not the concept itself. */
+const TIER_TOOLTIP =
+  "Players in the same tier are close enough in value that draft order within it is mostly a matter of need or preference. A new tier means a real step down in expected value.";
 
 /**
  * One badge per tier, each a fully literal class string in a lookup table --
@@ -26,14 +31,19 @@ export function TierBadge({ tier, className }: { tier: number; className?: strin
   const tierClasses = TIER_BADGE_CLASSES[tier] ?? TIER_BADGE_CLASSES[6];
 
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center rounded-base px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm",
-        tierClasses,
-        className,
-      )}
-    >
-      TIER {tier}
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center rounded-base px-2 py-0.5 text-label-sm leading-label-sm font-label-sm tracking-label-sm",
+            tierClasses,
+            className,
+          )}
+        >
+          TIER {tier}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{TIER_TOOLTIP}</TooltipContent>
+    </Tooltip>
   );
 }

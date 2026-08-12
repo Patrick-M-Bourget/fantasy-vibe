@@ -51,6 +51,35 @@ function formatDecimal(value: number | null): string {
   return value !== null ? value.toFixed(1) : "--";
 }
 
+/** Matches `highlightLabelFor` (PlayerBoard.tsx) exactly -- the only 3 strings that prop ever produces. */
+const HIGHLIGHT_LABEL_TOOLTIPS: Record<string, string> = {
+  "Best value": "The highest-value player still available, regardless of position.",
+  "Best at need": "The best player available at a position your roster still needs.",
+  "Best value & need": "The highest-value player available, and it fills a roster need.",
+};
+
+/**
+ * Keyed on Sleeper's own `injury_status` strings (see sleeper.ts) -- not
+ * exhaustive, since that's third-party data with no fixed enum on our side.
+ * Falls back to a plain restatement rather than nothing for any status this
+ * list doesn't cover.
+ */
+const INJURY_STATUS_TOOLTIPS: Record<string, string> = {
+  Questionable: "Uncertain to play -- a game-time decision.",
+  Doubtful: "Unlikely to play.",
+  Out: "Ruled out for this game.",
+  IR: "On injured reserve -- out long-term.",
+  PUP: "On the physically-unable-to-perform list -- out long-term.",
+  Sus: "Suspended for this game.",
+};
+
+function injuryStatusTooltip(status: string): string {
+  return INJURY_STATUS_TOOLTIPS[status] ?? `Injury designation: ${status}.`;
+}
+
+const ROSTER_FULL_TOOLTIP =
+  "No open roster slot for this position -- every named slot, FLEX, and bench spot is filled.";
+
 function SortableColumnHeader({
   column,
   label,
@@ -208,12 +237,16 @@ export function PlayerRow({
         <span className="flex min-w-0 items-center row-inline-gap">
           <span className="truncate font-body-sm">{player.name}</span>
           {highlightLabel && (
-            <Badge variant="outline" className="shrink-0 border-primary text-primary">
+            <Badge
+              variant="outline"
+              className="shrink-0 border-primary text-primary"
+              tooltip={HIGHLIGHT_LABEL_TOOLTIPS[highlightLabel]}
+            >
               {highlightLabel}
             </Badge>
           )}
           {disabled && (
-            <Badge variant="destructive" className="shrink-0">
+            <Badge variant="destructive" className="shrink-0" tooltip={ROSTER_FULL_TOOLTIP}>
               Roster full
             </Badge>
           )}
@@ -225,7 +258,11 @@ export function PlayerRow({
           {player.byeWeek !== null ? `Bye ${player.byeWeek}` : "--"}
         </span>
         {player.injuryStatus ? (
-          <Badge variant="destructive" className="w-fit">
+          <Badge
+            variant="destructive"
+            className="w-fit"
+            tooltip={injuryStatusTooltip(player.injuryStatus)}
+          >
             {player.injuryStatus}
           </Badge>
         ) : (
@@ -248,18 +285,26 @@ export function PlayerRow({
             <span className="truncate font-body-sm">{player.name}</span>
           </span>
           {player.injuryStatus && (
-            <Badge variant="destructive" className="w-fit shrink-0">
+            <Badge
+              variant="destructive"
+              className="w-fit shrink-0"
+              tooltip={injuryStatusTooltip(player.injuryStatus)}
+            >
               {player.injuryStatus}
             </Badge>
           )}
         </div>
         {highlightLabel && (
-          <Badge variant="outline" className="w-fit shrink-0 border-primary text-primary">
+          <Badge
+            variant="outline"
+            className="w-fit shrink-0 border-primary text-primary"
+            tooltip={HIGHLIGHT_LABEL_TOOLTIPS[highlightLabel]}
+          >
             {highlightLabel}
           </Badge>
         )}
         {disabled && (
-          <Badge variant="destructive" className="w-fit shrink-0">
+          <Badge variant="destructive" className="w-fit shrink-0" tooltip={ROSTER_FULL_TOOLTIP}>
             Roster full
           </Badge>
         )}

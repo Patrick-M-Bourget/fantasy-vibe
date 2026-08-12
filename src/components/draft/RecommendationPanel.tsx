@@ -388,12 +388,20 @@ function RecommendationLine({
         <p className="flex flex-wrap items-center inline-gap text-body-sm leading-body-sm">
           <span>{player ? `${player.name} -- ${player.position} ${player.team}` : "--"}</span>
           {flags.isPositionCliff && (
-            <Badge variant="outline" className="shrink-0 border-primary text-primary">
+            <Badge
+              variant="outline"
+              className="shrink-0 border-primary text-primary"
+              tooltip="Value at this position drops sharply after this player -- the next-best option here is a real step down."
+            >
               Cliff
             </Badge>
           )}
           {flags.wontSurviveToNextPick && (
-            <Badge variant="destructive" className="shrink-0">
+            <Badge
+              variant="destructive"
+              className="shrink-0"
+              tooltip="Likely to be drafted by another team before your next pick comes around."
+            >
               Won't last
             </Badge>
           )}
