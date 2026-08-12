@@ -15,18 +15,24 @@
  * 14MB player dump used purely to build the player *universe* + ID join.
  *
  * Sources:
- *   1. Sleeper /v1/players/nfl   -- player universe + own gsis/espn/yahoo ids
- *   2. Sleeper /v1/state/nfl     -- current season (never hardcoded)
- *   3. DynastyProcess crosswalk  -- sleeper_id <-> gsis_id, fills gaps in (1)
- *   4. nflverse stats_player_week_<year>.csv + games.csv (schedule)
- *   5. Fantasy Football Calculator ADP -- 12 buckets: standard/half-ppr/ppr
+ *   1. Sleeper /v1/players/nfl        -- player universe + own gsis/espn/yahoo ids
+ *   2. Sleeper /v1/state/nfl          -- current season (never hardcoded)
+ *   3. DynastyProcess crosswalk       -- sleeper_id <-> gsis_id, fills gaps in (1)
+ *   4. nflverse stats_player_week_<year>.csv -- QB/RB/WR/TE stats + K's own
+ *      kicking stats (joined by gsis_id, same as skill positions)
+ *   5. nflverse stats_team_week_<year>.csv   -- DST's defensive stats
+ *      (joined by team abbreviation -- a defense has no gsis_id)
+ *   6. nflverse schedules/games.csv          -- bye weeks (current season)
+ *      + game scores (lookback seasons, for DST's points-allowed)
+ *   7. Fantasy Football Calculator ADP -- 12 buckets: standard/half-ppr/ppr
  *      x each of the 4 team counts FFC actually supports (8/10/12/14)
  *
  * Player universe boundary (IMPLEMENTATION_PLAN.md "Player universe
  * boundary"): keep QB/RB/WR/TE/DST/K, then keep a player iff they have
- * `seasonStats.length > 0` OR a non-null ADP in at least one of the 12
- * (teamCount, format) buckets above. No separate Sleeper active/status
- * filter -- deliberately dropped, see the comment on buildUniverse().
+ * `seasonStats.length > 0` (QB/RB/WR/TE), `dstSeasonStats.length > 0` (DST),
+ * `kickerSeasonStats.length > 0` (K), OR a non-null ADP in at least one of
+ * the 12 (teamCount, format) buckets above. No separate Sleeper active/
+ * status filter -- deliberately dropped, see the comment on buildUniverse().
  *
  * id-overrides.json shape (src/data/id-overrides.json, committed, hand-maintained):
  *   An array of `{ ffcName, ffcPosition, ffcTeam, sleeperId }` records. Each
@@ -46,6 +52,8 @@ import type {
   StaticPlayerRecord,
   RefreshDataMeta,
   PlayerSeasonStats,
+  DstSeasonStats,
+  KickerSeasonStats,
   Position,
   ScoringType,
   SupportedTeamCount,
@@ -84,6 +92,25 @@ const FFC_BASE = "https://fantasyfootballcalculator.com/api/v1/adp";
 const FFC_SUPPORTED_TEAM_COUNTS: SupportedTeamCount[] = [8, 10, 12, 14];
 
 const SCORING_TYPES: ScoringType[] = ["standard", "half-ppr", "ppr"];
+
+/**
+ * Team abbreviations where nflverse's convention differs from Sleeper's --
+ * applied whenever a map gets keyed by an nflverse team code that's later
+ * looked up via Sleeper's `p.team` value. Found while adding DST stats:
+ * nflverse uses "LA" for the Rams in both `stats_team_week` and
+ * `schedules/games.csv`, while Sleeper uses "LAR" -- verified live in both
+ * files (2026-08-11). This silently broke the Rams' bye week for every Rams
+ * player (Stafford, Adams, ...) since Phase 1, since `byeWeeks.get(p.team)`
+ * never matched -- caught as a side effect of this session's DST work, not
+ * something DST-specific.
+ */
+const NFLVERSE_TEAM_TO_SLEEPER_TEAM: Record<string, string> = {
+  LA: "LAR",
+};
+
+function normalizeNflverseTeam(team: string): string {
+  return NFLVERSE_TEAM_TO_SLEEPER_TEAM[team] ?? team;
+}
 
 /** Sleeper's own position codes -> this app's Position type. Sleeper uses
  * "DEF" for team defense/special teams, not "DST". */
@@ -342,26 +369,32 @@ async function buildCrosswalk(): Promise<Map<string, string>> {
 // Step 4: nflverse weekly stats -> per-season aggregates, + schedule -> byes
 // ---------------------------------------------------------------------------
 
-const STATS_POSITIONS = new Set<Position>(["QB", "RB", "WR", "TE"]);
+/** Positions that join nflverse via gsis_id -- K included, since nflverse
+ * attributes kicking stats to the individual kicker (player_id), not the
+ * team, in the same weekly file QB/RB/WR/TE already use. DST has no gsis_id
+ * at all (see aggregateDstSeasonStats below) and isn't part of this join. */
+const STATS_POSITIONS = new Set<Position>(["QB", "RB", "WR", "TE", "K"]);
 
 /**
- * Aggregates weekly rows down to per-season totals + games played, keyed by
- * gsis_id, for exactly the seasons requested. Only QB/RB/WR/TE rows are
- * accumulated -- DST/K are permanently out of scope for computed stats per
- * types.ts's PlayerSeasonStats comment, so their rows (nflverse's weekly
- * file does carry kicking stats) are skipped entirely rather than parsed
- * and discarded.
+ * Aggregates weekly rows down to per-season totals + games played, in one
+ * pass over each season's file -- producing BOTH the QB/RB/WR/TE aggregate
+ * (`PlayerSeasonStats`) and the kicker aggregate (`KickerSeasonStats`) from
+ * the same rows, keyed by gsis_id, rather than fetching the same ~large CSV
+ * twice for two different position groups.
  */
-async function aggregateSeasonStats(
+async function aggregateSkillAndKickerSeasonStats(
   seasons: number[],
   wantedGsisIds: Set<string>,
-): Promise<Map<string, Map<number, PlayerSeasonStats>>> {
-  // gsisId -> season -> aggregate
-  const result = new Map<string, Map<number, PlayerSeasonStats>>();
+): Promise<{
+  skillBySeasonByGsis: Map<string, Map<number, PlayerSeasonStats>>;
+  kickerBySeasonByGsis: Map<string, Map<number, KickerSeasonStats>>;
+}> {
+  const skillResult = new Map<string, Map<number, PlayerSeasonStats>>();
+  const kickerResult = new Map<string, Map<number, KickerSeasonStats>>();
 
   for (const season of seasons) {
     const url = `${NFLVERSE_RELEASE_BASE}/stats_player/stats_player_week_${season}.csv`;
-    console.log(`  fetching nflverse weekly stats: ${url}`);
+    console.log(`  fetching nflverse weekly player stats: ${url}`);
     const csv = await fetchText(url);
     const records = parseCsvRecords(csv);
 
@@ -372,10 +405,29 @@ async function aggregateSeasonStats(
       const gsisId = r.player_id?.trim();
       if (!gsisId || !wantedGsisIds.has(gsisId)) continue;
 
-      let bySeason = result.get(gsisId);
+      if (position === "K") {
+        let bySeason = kickerResult.get(gsisId);
+        if (!bySeason) {
+          bySeason = new Map();
+          kickerResult.set(gsisId, bySeason);
+        }
+        let agg = bySeason.get(season);
+        if (!agg) {
+          agg = { season, gamesPlayed: 0, patMade: 0, fgMade0to39: 0, fgMade40to49: 0, fgMade50Plus: 0 };
+          bySeason.set(season, agg);
+        }
+        agg.gamesPlayed += 1;
+        agg.patMade += num(r.pat_made);
+        agg.fgMade0to39 += num(r.fg_made_0_19) + num(r.fg_made_20_29) + num(r.fg_made_30_39);
+        agg.fgMade40to49 += num(r.fg_made_40_49);
+        agg.fgMade50Plus += num(r.fg_made_50_59) + num(r.fg_made_60_);
+        continue;
+      }
+
+      let bySeason = skillResult.get(gsisId);
       if (!bySeason) {
         bySeason = new Map();
-        result.set(gsisId, bySeason);
+        skillResult.set(gsisId, bySeason);
       }
       let agg = bySeason.get(season);
       if (!agg) {
@@ -408,7 +460,37 @@ async function aggregateSeasonStats(
     }
   }
 
-  return result;
+  return { skillBySeasonByGsis: skillResult, kickerBySeasonByGsis: kickerResult };
+}
+
+interface ScheduleRow {
+  gameId: string;
+  season: number;
+  gameType: string;
+  week: number;
+  homeTeam: string;
+  awayTeam: string;
+  homeScore: number | null;
+  awayScore: number | null;
+}
+
+/** Fetches nflverse's full schedule once -- reused for both bye weeks
+ * (current season) and DST's points-allowed (lookback seasons), instead of
+ * re-fetching the same all-time CSV once per use. */
+async function fetchScheduleRows(): Promise<ScheduleRow[]> {
+  const url = `${NFLVERSE_RELEASE_BASE}/schedules/games.csv`;
+  console.log(`  fetching nflverse schedule: ${url}`);
+  const csv = await fetchText(url);
+  return parseCsvRecords(csv).map((r) => ({
+    gameId: r.game_id,
+    season: Number(r.season),
+    gameType: r.game_type,
+    week: Number(r.week),
+    homeTeam: r.home_team,
+    awayTeam: r.away_team,
+    homeScore: r.home_score === "" ? null : Number(r.home_score),
+    awayScore: r.away_score === "" ? null : Number(r.away_score),
+  }));
 }
 
 /** Derives each team's bye week from the schedule: the one week (1-18, REG
@@ -416,28 +498,23 @@ async function aggregateSeasonStats(
  * `away_team`. Keyed to the *current* season (RefreshDataMeta.season), since
  * that's the schedule that matters for the draft ahead -- not the completed
  * seasons used for stats aggregation. */
-async function buildByeWeeks(season: number): Promise<Map<string, number>> {
-  const url = `${NFLVERSE_RELEASE_BASE}/schedules/games.csv`;
-  console.log(`  fetching nflverse schedule: ${url}`);
-  const csv = await fetchText(url);
-  const records = parseCsvRecords(csv);
-
+function buildByeWeeks(scheduleRows: ScheduleRow[], season: number): Map<string, number> {
   const teamWeeks = new Map<string, Set<number>>();
   const allWeeks = new Set<number>();
   const allTeams = new Set<string>();
 
-  for (const r of records) {
-    if (r.game_type !== "REG" || Number(r.season) !== season) continue;
-    const week = Number(r.week);
-    allWeeks.add(week);
-    for (const team of [r.home_team, r.away_team]) {
+  for (const r of scheduleRows) {
+    if (r.gameType !== "REG" || r.season !== season) continue;
+    allWeeks.add(r.week);
+    for (const rawTeam of [r.homeTeam, r.awayTeam]) {
+      const team = normalizeNflverseTeam(rawTeam);
       allTeams.add(team);
       let weeks = teamWeeks.get(team);
       if (!weeks) {
         weeks = new Set();
         teamWeeks.set(team, weeks);
       }
-      weeks.add(week);
+      weeks.add(r.week);
     }
   }
 
@@ -452,6 +529,110 @@ async function buildByeWeeks(season: number): Promise<Map<string, number>> {
     }
   }
   return byeWeeks;
+}
+
+/** Points a team's defense allowed in one game -- the opponent's score.
+ * Null if the game's score isn't in the schedule (shouldn't happen for a
+ * completed REG-season game, but the schedule format isn't this script's
+ * to guarantee). */
+function pointsAllowedInGame(scheduleByGameId: Map<string, ScheduleRow>, gameId: string, team: string): number | null {
+  const game = scheduleByGameId.get(gameId);
+  if (!game) return null;
+  if (game.homeTeam === team) return game.awayScore;
+  if (game.awayTeam === team) return game.homeScore;
+  return null;
+}
+
+/** Standard DST points-allowed brackets -- see scoring.ts's
+ * POINTS_ALLOWED_TIER_VALUES for the point value each bracket is worth. */
+function pointsAllowedTier(points: number): keyof DstSeasonStats["pointsAllowedByTier"] {
+  if (points === 0) return "shutout";
+  if (points <= 6) return "oneToSix";
+  if (points <= 13) return "sevenToThirteen";
+  if (points <= 20) return "fourteenToTwenty";
+  if (points <= 27) return "twentyOneToTwentySeven";
+  if (points <= 34) return "twentyEightToThirtyFour";
+  return "thirtyFivePlus";
+}
+
+function emptyDstSeasonStats(season: number): DstSeasonStats {
+  return {
+    season,
+    gamesPlayed: 0,
+    sacks: 0,
+    interceptions: 0,
+    fumbleRecoveries: 0,
+    defensiveTds: 0,
+    specialTeamsTds: 0,
+    safeties: 0,
+    pointsAllowedByTier: {
+      shutout: 0,
+      oneToSix: 0,
+      sevenToThirteen: 0,
+      fourteenToTwenty: 0,
+      twentyOneToTwentySeven: 0,
+      twentyEightToThirtyFour: 0,
+      thirtyFivePlus: 0,
+    },
+  };
+}
+
+/**
+ * Aggregates team-level defensive stats per season, keyed by team
+ * abbreviation (a defense has no gsis_id -- Sleeper's own DST universe is
+ * already keyed by team, see buildUniverse's dstIndex usage in main()).
+ * Points allowed comes from joining each row's `game_id` against the
+ * schedule for that game's final score, per `pointsAllowedInGame`.
+ */
+async function aggregateDstSeasonStats(
+  seasons: number[],
+  scheduleByGameId: Map<string, ScheduleRow>,
+): Promise<Map<string, Map<number, DstSeasonStats>>> {
+  const result = new Map<string, Map<number, DstSeasonStats>>();
+
+  for (const season of seasons) {
+    const url = `${NFLVERSE_RELEASE_BASE}/stats_team/stats_team_week_${season}.csv`;
+    console.log(`  fetching nflverse weekly team stats: ${url}`);
+    const csv = await fetchText(url);
+    const records = parseCsvRecords(csv);
+
+    for (const r of records) {
+      if (r.season_type !== "REG") continue;
+      const rawTeam = r.team;
+      if (!rawTeam) continue;
+      // `pointsAllowedInGame` needs the RAW nflverse code -- the schedule
+      // it's joining against uses that same convention (e.g. "LA," not
+      // "LAR"). Only the map this function returns (looked up later via
+      // Sleeper's p.team) gets the normalized key.
+      const team = normalizeNflverseTeam(rawTeam);
+
+      let bySeason = result.get(team);
+      if (!bySeason) {
+        bySeason = new Map();
+        result.set(team, bySeason);
+      }
+      let agg = bySeason.get(season);
+      if (!agg) {
+        agg = emptyDstSeasonStats(season);
+        bySeason.set(season, agg);
+      }
+
+      agg.gamesPlayed += 1;
+      agg.sacks += num(r.def_sacks);
+      agg.interceptions += num(r.def_interceptions);
+      agg.fumbleRecoveries += num(r.fumble_recovery_opp);
+      agg.defensiveTds += num(r.def_tds);
+      agg.specialTeamsTds += num(r.special_teams_tds);
+      agg.safeties += num(r.def_safeties);
+
+      const pointsAllowed = pointsAllowedInGame(scheduleByGameId, r.game_id, rawTeam);
+      if (pointsAllowed !== null) {
+        agg.pointsAllowedByTier[pointsAllowedTier(pointsAllowed)] += 1;
+      }
+    }
+  }
+
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -498,13 +679,14 @@ async function main() {
   const crosswalk = await buildCrosswalk();
   console.log(`  crosswalk entries with sleeper_id+gsis_id: ${crosswalk.size}\n`);
 
-  // Resolve gsis_id for every skill-position player: own field first, then crosswalk.
+  // Resolve gsis_id for every player who joins via it: own field first, then
+  // crosswalk. DST never joins this way at all -- see aggregateDstSeasonStats.
   // (Match/unmatch counts against this are tallied later, after the
   // relevance filter, so the reported numbers reflect the actual shipped
   // universe rather than being dominated by retired-player noise we're
   // about to drop anyway.)
   for (const p of universe) {
-    if (!STATS_POSITIONS.has(p.position)) continue; // DST/K never join to nflverse -- out of scope
+    if (!STATS_POSITIONS.has(p.position)) continue;
     if (!p.gsisId) {
       p.gsisId = crosswalk.get(p.sleeperId) ?? null;
     }
@@ -517,10 +699,18 @@ async function main() {
       .filter((p) => STATS_POSITIONS.has(p.position) && p.gsisId)
       .map((p) => p.gsisId as string),
   );
-  const statsBySeason = await aggregateSeasonStats(completedSeasons, wantedGsisIds);
-  const byeWeeks = await buildByeWeeks(season);
+  const { skillBySeasonByGsis, kickerBySeasonByGsis } = await aggregateSkillAndKickerSeasonStats(
+    completedSeasons,
+    wantedGsisIds,
+  );
+  const scheduleRows = await fetchScheduleRows();
+  const byeWeeks = buildByeWeeks(scheduleRows, season);
+  const scheduleByGameId = new Map(scheduleRows.map((r) => [r.gameId, r]));
+  const dstStatsByTeam = await aggregateDstSeasonStats(completedSeasons, scheduleByGameId);
   console.log(
-    `  aggregated stats for ${statsBySeason.size} players across seasons ${completedSeasons.join(", ")}`,
+    `  aggregated skill stats for ${skillBySeasonByGsis.size} players, kicking stats for` +
+      ` ${kickerBySeasonByGsis.size} kickers, defensive stats for ${dstStatsByTeam.size} teams` +
+      ` across seasons ${completedSeasons.join(", ")}`,
   );
   console.log(`  bye weeks derived for ${byeWeeks.size} teams\n`);
 
@@ -614,13 +804,19 @@ async function main() {
   console.log(`  unique FFC players matched across all 12 buckets: ${matchedSleeperIds.size}\n`);
 
   console.log("[6/7] Applying relevance filter (Player universe boundary point 2)...");
-  // Keep a player iff they have real production in the lookback window OR
-  // they showed up in at least one of the 12 ADP buckets. This is the single
-  // existence-based rule from IMPLEMENTATION_PLAN.md's "Player universe
-  // boundary" -- no separate active/status check layered on top.
+  // Keep a player iff they have real production in the lookback window
+  // (checked via whichever of the three stats maps applies to their
+  // position) OR they showed up in at least one of the 12 ADP buckets. This
+  // is the single existence-based rule from IMPLEMENTATION_PLAN.md's "Player
+  // universe boundary" -- no separate active/status check layered on top.
   const relevantUniverse = universe.filter((p) => {
-    const hasSeasonStats = !!(p.gsisId && (statsBySeason.get(p.gsisId)?.size ?? 0) > 0);
-    return hasSeasonStats || matchedSleeperIds.has(p.sleeperId);
+    const hasStats =
+      p.position === "DST"
+        ? (dstStatsByTeam.get(p.team)?.size ?? 0) > 0
+        : p.position === "K"
+          ? !!(p.gsisId && (kickerBySeasonByGsis.get(p.gsisId)?.size ?? 0) > 0)
+          : !!(p.gsisId && (skillBySeasonByGsis.get(p.gsisId)?.size ?? 0) > 0);
+    return hasStats || matchedSleeperIds.has(p.sleeperId);
   });
   console.log(
     `  relevance filter: ${universe.length} -> ${relevantUniverse.length} players` +
@@ -630,10 +826,12 @@ async function main() {
   // Match/unmatch summary is computed over the final, shipped universe --
   // this is what's actually meaningful to watch for a join regression, since
   // it's no longer diluted by retired players we're about to drop anyway.
+  // Covers QB/RB/WR/TE/K (everyone that joins via gsis_id) -- DST joins via
+  // team abbreviation instead, tracked separately in the [4/7] log above.
   let sleeperNflverseMatched = 0;
   let sleeperNflverseUnmatched = 0;
   for (const p of relevantUniverse) {
-    if (!STATS_POSITIONS.has(p.position)) continue; // DST/K never join to nflverse -- out of scope
+    if (!STATS_POSITIONS.has(p.position)) continue;
     if (p.gsisId) sleeperNflverseMatched++;
     else sleeperNflverseUnmatched++;
   }
@@ -648,9 +846,19 @@ async function main() {
 
   console.log("[7/7] Assembling and writing static snapshot...");
   const players: StaticPlayerRecord[] = relevantUniverse.map((p) => {
-    const seasonStatsMap = p.gsisId ? statsBySeason.get(p.gsisId) : undefined;
-    const seasonStats: PlayerSeasonStats[] = seasonStatsMap
-      ? [...seasonStatsMap.values()].sort((a, b) => b.season - a.season).slice(0, 2)
+    const skillStatsMap = p.gsisId ? skillBySeasonByGsis.get(p.gsisId) : undefined;
+    const seasonStats: PlayerSeasonStats[] = skillStatsMap
+      ? [...skillStatsMap.values()].sort((a, b) => b.season - a.season).slice(0, 2)
+      : [];
+
+    const kickerStatsMap = p.position === "K" && p.gsisId ? kickerBySeasonByGsis.get(p.gsisId) : undefined;
+    const kickerSeasonStats: KickerSeasonStats[] = kickerStatsMap
+      ? [...kickerStatsMap.values()].sort((a, b) => b.season - a.season).slice(0, 2)
+      : [];
+
+    const dstStatsMap = p.position === "DST" ? dstStatsByTeam.get(p.team) : undefined;
+    const dstSeasonStats: DstSeasonStats[] = dstStatsMap
+      ? [...dstStatsMap.values()].sort((a, b) => b.season - a.season).slice(0, 2)
       : [];
 
     return {
@@ -660,6 +868,8 @@ async function main() {
       team: p.team,
       adp: adpByPlayer.get(p.sleeperId) ?? emptyAdpRecord(),
       seasonStats,
+      dstSeasonStats,
+      kickerSeasonStats,
       byeWeek: byeWeeks.get(p.team) ?? null,
     };
   });
@@ -682,6 +892,14 @@ async function main() {
   console.log(`Wrote meta to ${path.relative(process.cwd(), META_OUT)}`);
   console.log("\n=== Match summary ===");
   console.log(JSON.stringify(meta.matchSummary, null, 2));
+
+  const dstSpotCheck = players.find((p) => p.position === "DST" && p.dstSeasonStats.length > 0);
+  console.log(`\n--- spot check: a DST with real defensive stats ---`);
+  console.log(dstSpotCheck ? JSON.stringify(dstSpotCheck, null, 2) : "NONE FOUND -- DST stats pipeline may be broken");
+
+  const kSpotCheck = players.find((p) => p.position === "K" && p.kickerSeasonStats.length > 0);
+  console.log(`\n--- spot check: a kicker with real kicking stats ---`);
+  console.log(kSpotCheck ? JSON.stringify(kSpotCheck, null, 2) : "NONE FOUND -- kicker stats pipeline may be broken");
 
   for (const spotCheckName of ["Josh Allen", "Christian McCaffrey"]) {
     const match = players.find((p) => p.name === spotCheckName);

@@ -44,9 +44,8 @@ export interface DraftConfig {
 /**
  * Per-season aggregate stats, already reduced from nflverse's weekly rows to
  * per-season totals + games played by `refresh-data.ts` (see IMPLEMENTATION_PLAN.md
- * FR1.2 -- raw weekly rows are never shipped to the browser). DST/K are out of
- * scope for computed stats in v1 -- they get an empty `seasonStats` array and
- * fall back to ADP-only ranking via the same path used for rookies.
+ * FR1.2 -- raw weekly rows are never shipped to the browser). QB/RB/WR/TE only --
+ * see `DstSeasonStats`/`KickerSeasonStats` for DST/K's own shapes.
  */
 export interface PlayerSeasonStats {
   season: number;
@@ -60,6 +59,52 @@ export interface PlayerSeasonStats {
   recYards: number;
   recTds: number;
   fumblesLost: number;
+}
+
+/**
+ * Team-defense per-season aggregate, from nflverse's `stats_team_week`
+ * release (team-level defensive stats) joined against `schedules/games.csv`
+ * for points allowed. `pointsAllowedByTier` is a histogram of games played in
+ * each standard DST points-allowed bracket -- counted here (a raw tally), not
+ * scored here; `scoring.ts` owns the actual point value per bracket, same
+ * separation-of-concerns as every other position.
+ */
+export interface DstSeasonStats {
+  season: number;
+  gamesPlayed: number;
+  sacks: number;
+  interceptions: number;
+  fumbleRecoveries: number; // opponent fumbles recovered -- never your own team's
+  defensiveTds: number; // INT/fumble-return TDs
+  specialTeamsTds: number; // punt/kickoff-return TDs
+  safeties: number;
+  pointsAllowedByTier: {
+    shutout: number; // games allowing 0 points
+    oneToSix: number;
+    sevenToThirteen: number;
+    fourteenToTwenty: number;
+    twentyOneToTwentySeven: number;
+    twentyEightToThirtyFour: number;
+    thirtyFivePlus: number;
+  };
+}
+
+/**
+ * Kicker per-season aggregate. Unlike DST, nflverse's kicking stats are
+ * attributed per-player (keyed by `player_id`/gsis_id) in the same
+ * `stats_player` weekly file QB/RB/WR/TE already use -- a kicker follows
+ * the exact same join-by-gsis_id pipeline as skill positions, so a team's
+ * kicker changing between seasons is handled correctly (stats stay with the
+ * person, not the team). Field goals bucketed by distance, matching the
+ * standard distance-tiered scoring most platforms use.
+ */
+export interface KickerSeasonStats {
+  season: number;
+  gamesPlayed: number;
+  patMade: number;
+  fgMade0to39: number;
+  fgMade40to49: number;
+  fgMade50Plus: number;
 }
 
 /**
@@ -80,7 +125,9 @@ export interface StaticPlayerRecord {
   position: Position;
   team: string; // team as of refresh time; sleeper.ts overrides at runtime if it changed
   adp: Record<SupportedTeamCount, Record<ScoringType, number | null>>; // null if unranked in that bucket/format
-  seasonStats: PlayerSeasonStats[]; // most recent 1-2 seasons; empty for rookies and all DST/K
+  seasonStats: PlayerSeasonStats[]; // QB/RB/WR/TE only -- most recent 1-2 seasons; empty for rookies and DST/K
+  dstSeasonStats: DstSeasonStats[]; // DST only; always [] otherwise
+  kickerSeasonStats: KickerSeasonStats[]; // K only; always [] otherwise
   byeWeek: number | null;
 }
 
