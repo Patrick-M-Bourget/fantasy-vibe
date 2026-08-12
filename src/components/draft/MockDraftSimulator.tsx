@@ -7,7 +7,7 @@ import {
   usePlayerBoard,
 } from "@/components/draft/PlayerBoard";
 import { PickLog } from "@/components/draft/PickLog";
-import { RosterPanel } from "@/components/draft/RosterPanel";
+import { blockedPositions, RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
   AlertDialog,
@@ -297,8 +297,17 @@ export function MockDraftSimulator({
     [rankedPlayers, draftedIds, yourRoster, config],
   );
 
+  // Positions with nowhere left to go on your own roster -- previously
+  // nothing stopped drafting more players to a position/bench than the
+  // roster actually had room for.
+  const blocked = useMemo(
+    () => blockedPositions(yourRoster, rankedPlayers, config.rosterSlots),
+    [yourRoster, rankedPlayers, config.rosterSlots],
+  );
+
   const handleSelect = (player: Player) => {
     if (!state) return;
+    if (blocked.has(player.position)) return; // hard block -- PlayerRow/RecommendationPanel already show this as disabled
     markDrafted(player.id, state.pickSlot);
   };
 
@@ -378,6 +387,7 @@ export function MockDraftSimulator({
               tierGroups={board.tierGroups}
               onSelect={handleSelect}
               recommendations={recommendations}
+              blockedPositions={blocked}
               emptyMessage={
                 board.nameQuery.trim() !== ""
                   ? `No players match "${board.nameQuery.trim()}".`
@@ -392,7 +402,11 @@ export function MockDraftSimulator({
                 draftedIds={yourRoster}
                 rosterSlots={config.rosterSlots}
               />
-              <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
+              <RecommendationPanel
+                recommendations={recommendations}
+                onSelect={handleSelect}
+                blockedPositions={blocked}
+              />
             </div>
           </div>
         </div>

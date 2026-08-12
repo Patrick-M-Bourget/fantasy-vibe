@@ -279,6 +279,7 @@ export function PlayerBoardRows({
   tierGroups,
   onSelect,
   recommendations,
+  blockedPositions,
   emptyMessage,
 }: {
   tierGroups: PlayerBoardState["tierGroups"];
@@ -286,6 +287,8 @@ export function PlayerBoardRows({
   onSelect?: (player: Player) => void;
   /** Live Draft only -- highlights the best-value/best-at-need rows. Undefined on the stateless Cheat Sheet. */
   recommendations?: Recommendations;
+  /** Live Draft/Mock Draft only -- positions with no roster room left for the relevant team (see RosterPanel's `blockedPositions`). Undefined on the stateless Cheat Sheet, where there's no roster to check against. */
+  blockedPositions?: Set<Position>;
   emptyMessage: string;
 }) {
   if (tierGroups.length === 0) {
@@ -309,6 +312,7 @@ export function PlayerBoardRows({
                 player={player}
                 onSelect={onSelect}
                 highlightLabel={highlightLabelFor(player.id, recommendations)}
+                disabled={blockedPositions?.has(player.position) ?? false}
               />
             ))}
           </div>

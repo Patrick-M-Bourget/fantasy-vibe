@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketRoster } from "@/components/draft/RosterPanel";
+import { blockedPositions, bucketRoster } from "@/components/draft/RosterPanel";
 import type { Player, RosterSlots } from "@/lib/types";
 
 function player(overrides: Partial<Player>): Player {
@@ -122,5 +122,67 @@ describe("bucketRoster", () => {
       "BENCH",
     ]);
     expect(buckets.every((b) => b.filled === 0)).toBe(true);
+  });
+});
+
+/**
+ * The hard-block gate: previously nothing prevented drafting more players to
+ * a position/bench than the configured roster actually had room for --
+ * bucketRoster only ever bucketed for display. blockedPositions is what
+ * LiveDraftBoard/MockDraftSimulator now check before recording a pick.
+ */
+describe("blockedPositions", () => {
+  it("blocks nothing on an empty roster", () => {
+    expect(blockedPositions([], [], rosterSlots)).toEqual(new Set());
+  });
+
+  it("does NOT block a full named slot while bench still has room -- overflow can still land on bench", () => {
+    const players = [player({ id: "qb1", position: "QB" })];
+    expect(blockedPositions(["qb1"], players, rosterSlots).has("QB")).toBe(false);
+  });
+
+  it("does NOT block a FLEX-eligible position once its named slot is full, while FLEX still has room", () => {
+    const players = [
+      player({ id: "rb1", position: "RB" }),
+      player({ id: "rb2", position: "RB" }),
+    ];
+    // RB named slot (capacity 2) is full, but FLEX (capacity 1) still has room.
+    expect(blockedPositions(["rb1", "rb2"], players, rosterSlots).has("RB")).toBe(false);
+  });
+
+  it("blocks a FLEX-eligible position once its named slot, FLEX, AND bench are all full", () => {
+    const players = [
+      player({ id: "rb1", position: "RB" }),
+      player({ id: "rb2", position: "RB" }), // fills RB (2/2)
+      player({ id: "rb3", position: "RB" }), // fills FLEX (1/1)
+      player({ id: "rb4", position: "RB" }),
+      player({ id: "rb5", position: "RB" }), // overflow fills BENCH (2/2)
+    ];
+    const draftedIds = players.map((p) => p.id);
+    expect(blockedPositions(draftedIds, players, rosterSlots).has("RB")).toBe(true);
+  });
+
+  it("blocks a non-FLEX-eligible position once its named slot AND bench are full -- never checks FLEX for it", () => {
+    const players = [
+      player({ id: "qb1", position: "QB" }), // fills QB (1/1)
+      player({ id: "qb2", position: "QB" }), // QB isn't FLEX-eligible -- overflows straight to BENCH (1/2)
+      player({ id: "qb3", position: "QB" }), // BENCH (2/2)
+    ];
+    const draftedIds = players.map((p) => p.id);
+    const blocked = blockedPositions(draftedIds, players, rosterSlots);
+    expect(blocked.has("QB")).toBe(true);
+  });
+
+  it("only blocks positions that are genuinely full -- an untouched position stays open", () => {
+    const players = [
+      player({ id: "qb1", position: "QB" }),
+      player({ id: "qb2", position: "QB" }),
+      player({ id: "qb3", position: "QB" }),
+    ];
+    const draftedIds = players.map((p) => p.id);
+    const blocked = blockedPositions(draftedIds, players, rosterSlots);
+    expect(blocked.has("QB")).toBe(true); // full, per the case above
+    expect(blocked.has("RB")).toBe(false); // completely untouched
+    expect(blocked.has("DST")).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import {
   usePlayerBoard,
 } from "@/components/draft/PlayerBoard";
 import { PickLog } from "@/components/draft/PickLog";
-import { RosterPanel } from "@/components/draft/RosterPanel";
+import { blockedPositions, RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
   AlertDialog,
@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { rosterIdsForTeamSlot } from "@/lib/draftState";
 import type { LiveDraftStateActions } from "@/lib/draftState";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
@@ -112,7 +113,22 @@ export function LiveDraftBoard({
 
   const teamSlotOptions = Array.from({ length: config.teamCount }, (_, i) => i + 1);
 
+  // Positions with nowhere left to go on whichever team the next pick is
+  // being attributed to (`pickingTeamSlot`, not always "you") -- previously
+  // nothing stopped drafting more players to a position/bench than that
+  // team's roster actually had room for.
+  const blocked = useMemo(
+    () =>
+      blockedPositions(
+        rosterIdsForTeamSlot(state.picks, pickingTeamSlot),
+        rankedPlayers,
+        config.rosterSlots,
+      ),
+    [state.picks, pickingTeamSlot, rankedPlayers, config.rosterSlots],
+  );
+
   const handleSelect = (player: Player) => {
+    if (blocked.has(player.position)) return; // hard block -- PlayerRow/RecommendationPanel already show this as disabled
     markDrafted(player.id, pickingTeamSlot);
   };
 
@@ -230,6 +246,7 @@ export function LiveDraftBoard({
           tierGroups={board.tierGroups}
           onSelect={handleSelect}
           recommendations={recommendations}
+          blockedPositions={blocked}
           emptyMessage={
             board.nameQuery.trim() !== ""
               ? `No players match "${board.nameQuery.trim()}".`
@@ -265,7 +282,11 @@ export function LiveDraftBoard({
             draftedIds={yourRoster}
             rosterSlots={config.rosterSlots}
           />
-          <RecommendationPanel recommendations={recommendations} onSelect={handleSelect} />
+          <RecommendationPanel
+            recommendations={recommendations}
+            onSelect={handleSelect}
+            blockedPositions={blocked}
+          />
           {/*
            * Undo removes the most recent pick with no on-screen confirmation
            * of what that pick even was -- this is the only place in Live

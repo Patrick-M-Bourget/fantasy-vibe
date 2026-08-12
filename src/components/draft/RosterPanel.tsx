@@ -64,7 +64,12 @@ export function bucketRoster(
     ) {
       buckets.FLEX.push(player);
     } else {
-      buckets.BENCH.push(player); // may exceed configured bench capacity -- still shown for visibility
+      // Bucketing is deliberately permissive even though `blockedPositions`
+      // now hard-blocks new picks that would land here with nowhere free --
+      // this still needs to render *something* sane for data drafted before
+      // that gate existed (localStorage from an earlier version) rather than
+      // silently dropping a real pick.
+      buckets.BENCH.push(player);
     }
   }
 
@@ -75,6 +80,39 @@ export function bucketRoster(
     capacity: rosterSlots[key],
     players: buckets[key],
   }));
+}
+
+/**
+ * Positions with genuinely nowhere left to go on this specific roster --
+ * named slot full, FLEX either not eligible or full, AND bench full. Used
+ * to hard-block drafting a player at a full position (LiveDraftBoard's
+ * "mark next pick as" team, MockDraftSimulator's own roster) -- previously
+ * nothing prevented drafting more players to a position/bench than the
+ * roster actually had room for; `bucketRoster` itself was only ever a
+ * greedy *display* bucketer, never an enforcement gate.
+ */
+export function blockedPositions(
+  draftedIds: string[],
+  players: Player[],
+  rosterSlots: RosterSlots,
+): Set<Position> {
+  const buckets = bucketRoster(draftedIds, players, rosterSlots);
+  const bucketByKey = new Map(buckets.map((bucket) => [bucket.key, bucket]));
+  const flex = bucketByKey.get("FLEX")!;
+  const bench = bucketByKey.get("BENCH")!;
+  const flexHasRoom = flex.filled < flex.capacity;
+  const benchHasRoom = bench.filled < bench.capacity;
+
+  const blocked = new Set<Position>();
+  for (const position of NAMED_SLOT_KEYS) {
+    const named = bucketByKey.get(position)!;
+    const namedHasRoom = named.filled < named.capacity;
+    const canUseFlex = FLEX_ELIGIBLE_POSITIONS.includes(position) && flexHasRoom;
+    if (!namedHasRoom && !canUseFlex && !benchHasRoom) {
+      blocked.add(position);
+    }
+  }
+  return blocked;
 }
 
 /**

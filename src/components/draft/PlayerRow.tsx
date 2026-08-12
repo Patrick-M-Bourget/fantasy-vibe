@@ -139,9 +139,9 @@ export function PlayerRowHeader({
  * ADP is the raw draft-slot number (e.g. "4.2") for the configured
  * team-count bucket/scoring type -- `adpRank` is just its sort position.
  * PPG is `pointsPerGame`: a recency-weighted average of *actual* points
- * from the last 1-2 real seasons (scoring.ts), not a forward-looking
- * projection model -- both null ("--") for rookies and all DST/K (no
- * computed stats in v1, ranked via the ADP-only fallback in rankings.ts).
+ * from the last 1-2 real seasons (scoring.ts) -- null ("--") only for a
+ * rookie or anyone else with no history in the lookback window (DST/K
+ * included, now that both have real formulas -- see scoring.ts).
  *
  * No per-row tier badge -- tier is signaled by PlayerBoard's section
  * grouping/header, per PRD.md's UI layout ("the tier boundary itself is the
@@ -151,6 +151,7 @@ export function PlayerRow({
   player,
   onSelect,
   highlightLabel = null,
+  disabled = false,
 }: {
   player: Player;
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
@@ -164,13 +165,23 @@ export function PlayerRow({
    * whether or not the cursor happens to be over it.
    */
   highlightLabel?: string | null;
+  /**
+   * No room left anywhere on the relevant team for `player.position` --
+   * named slot, FLEX, and bench are all full (see RosterPanel's
+   * `blockedPositions`). The row becomes inert (no click/keyboard handler)
+   * and shows "Roster full" instead of being clickable -- previously
+   * nothing prevented drafting more players to a position than the roster
+   * actually had room for.
+   */
+  disabled?: boolean;
 }) {
-  const clickable = onSelect !== undefined;
+  const clickable = onSelect !== undefined && !disabled;
 
   return (
     <div
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
+      aria-disabled={disabled || undefined}
       onClick={clickable ? () => onSelect(player) : undefined}
       onKeyDown={
         clickable
@@ -188,6 +199,7 @@ export function PlayerRow({
         clickable &&
           "cursor-pointer transition-colors duration-150 ease-out hover:border-primary hover:bg-accent/70",
         highlightLabel && "border-primary bg-primary/10",
+        disabled && "opacity-50",
       )}
     >
       {/* Desktop: the fixed 7-column grid (see ROW_GRID_COLUMNS's comment). */}
@@ -198,6 +210,11 @@ export function PlayerRow({
           {highlightLabel && (
             <Badge variant="outline" className="shrink-0 border-primary text-primary">
               {highlightLabel}
+            </Badge>
+          )}
+          {disabled && (
+            <Badge variant="destructive" className="shrink-0">
+              Roster full
             </Badge>
           )}
         </span>
@@ -239,6 +256,11 @@ export function PlayerRow({
         {highlightLabel && (
           <Badge variant="outline" className="w-fit shrink-0 border-primary text-primary">
             {highlightLabel}
+          </Badge>
+        )}
+        {disabled && (
+          <Badge variant="destructive" className="w-fit shrink-0">
+            Roster full
           </Badge>
         )}
         <span className="text-muted-foreground">

@@ -139,11 +139,14 @@ function RecommendationLine({
   label,
   player,
   onSelect,
+  disabled = false,
 }: {
   label: string;
   player: Player | null;
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in a stateless context (e.g. LibraryView's gallery). */
   onSelect?: (player: Player) => void;
+  /** No roster room left for `player.position` (see RosterPanel's `blockedPositions`) -- the button stays visible but can't be used, same as a disabled PlayerRow. */
+  disabled?: boolean;
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
@@ -156,8 +159,14 @@ function RecommendationLine({
         </p>
       </div>
       {onSelect && player && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onSelect(player)}>
-          Pick
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onSelect(player)}
+          disabled={disabled}
+        >
+          {disabled ? "Roster full" : "Pick"}
         </Button>
       )}
     </div>
@@ -176,10 +185,13 @@ function RecommendationLine({
 export function RecommendationPanel({
   recommendations,
   onSelect,
+  blockedPositions,
 }: {
   recommendations: Recommendations;
   /** Lets each line's "Pick" button mark that player as drafted directly, without finding them in the table. */
   onSelect?: (player: Player) => void;
+  /** Positions with no roster room left for the relevant team (see RosterPanel's `blockedPositions`). A recommended player can still land here -- `bestValue` in particular is position-blind. */
+  blockedPositions?: Set<Position>;
 }) {
   return (
     <Card>
@@ -191,11 +203,17 @@ export function RecommendationPanel({
           label="Best value"
           player={recommendations.bestValue}
           onSelect={onSelect}
+          disabled={
+            !!recommendations.bestValue && (blockedPositions?.has(recommendations.bestValue.position) ?? false)
+          }
         />
         <RecommendationLine
           label="Best at need"
           player={recommendations.bestAtNeed}
           onSelect={onSelect}
+          disabled={
+            !!recommendations.bestAtNeed && (blockedPositions?.has(recommendations.bestAtNeed.position) ?? false)
+          }
         />
       </CardContent>
     </Card>
