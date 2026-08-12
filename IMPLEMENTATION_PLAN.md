@@ -169,6 +169,64 @@ Independently reviewed by a second agent pass: verified `tsc`/`eslint`/`vitest` 
 
 **Known, accepted characteristic (not a bug):** bots still show a real tendency to bench-stack TE specifically during genuine "slack" rounds (roughly a fifth to a quarter of bot rosters end up with 4+ TE). This never leaves a required slot unfilled and is within the code's own documented intent (`CANDIDATE_WEIGHTS`' "mild bias... without making it a hard rule") rather than a correctness defect -- deliberately left as-is rather than inventing a new bench-diversity rule beyond what FR3.1-3.3 actually specifies. Worth revisiting if bot realism matters more than the current tolerance allows.
 
+## Phase 3.5 — Cross-mode UX & responsive pass — done
+
+A layout/consistency pass across Live Draft and Mock Draft, prompted by re-reading
+both screens side by side rather than real-usage feedback like Phase 2.6 -- both
+still hit the shared `PlayerBoard`/`RosterPanel`/`RecommendationPanel`, so nothing
+here forks per-mode logic.
+
+- **Live Draft pick log (`PickLog`, extracted to its own file):** Live Draft had no
+  pick history at all -- "Undo last pick" removed the most recent entry with nothing
+  on screen showing what that pick even was. `PickLog`/`PickLogEntry` (previously
+  Mock-Draft-only, inline in `MockDraftSimulator.tsx`) moved to
+  `src/components/draft/PickLog.tsx` and is now rendered in Live Draft's sticky
+  sidebar too, below `RosterPanel`/`RecommendationPanel` -- same `max-h-96
+  overflow-y-auto` bound as before, so it doesn't grow the sidebar past the
+  viewport on a long draft.
+- **Unified "on the clock" status (`DraftStatusPill`, new):** Live Draft showed this
+  as plain muted text next to its `<h1>`; Mock Draft showed it as a bordered pill,
+  but positioned next to its reset button, unrelated to its own `<h1>`. Both now
+  render the same `DraftStatusPill` next to their page title. For Mock Draft this
+  required lifting `useDraftConfig`/`useMockDraftState` from `MockDraftSimulator`
+  up to `MockDraftPage` -- mirroring `LiveDraftPage`'s existing architecture, not
+  just matching CSS -- so `MockDraftSimulator` now takes
+  `{config, state, startRun, markDrafted, reset, complete, isYourTurn}` as props
+  instead of calling those hooks itself, with exactly one mock-draft-state instance.
+- **"Your turn" emphasis:** `(you)` in `DraftStatusPill` and in `PickLog`'s entries
+  now renders in `primary` (amber) instead of the surrounding muted color --
+  DESIGN.md reserves primary for actionable moments, and "it's your turn" is the one
+  moment per pick the user actually needs to act on, so it earns the same accent as
+  a button rather than blending into routine status text.
+- **Mock Draft 2-column layout parity (`MockDraftSimulator`):** on your turn, Mock
+  Draft previously stacked the full player board, then `RosterPanel`, then
+  `RecommendationPanel` in one scrolling column -- the exact problem Live Draft's
+  sticky sidebar (Phase 2.6) already solved, left unfixed on its sibling screen.
+  `MockDraftSimulator` now uses the split
+  `usePlayerBoard`/`PlayerBoardToolbar`/`PlayerBoardRows` pieces instead of the
+  combined `PlayerBoard`, giving it the identical full-width sticky toolbar +
+  two-column sticky-sidebar layout Live Draft has. Off your turn, `RosterPanel`
+  alone stays single-column since there's no board to scroll past.
+- **Mobile/tablet layout (`PlayerRow`/`PlayerBoard`):** confirmed with the user this
+  tool is sometimes used on a phone or tablet at an in-person draft, not just a
+  laptop. `PlayerRow`'s fixed 7-column grid (`ROW_GRID_COLUMNS`) has no fluid reflow
+  that stays legible under ~768px, so it -- and `PlayerRowHeader`, which shares the
+  same template -- now only renders at `md:` and up (this app's one existing
+  breakpoint, from `use-mobile.ts`'s sidebar-collapse logic). Below `md`, `PlayerRow`
+  renders a stacked card instead: position/name/highlight badge on one line, the
+  injury badge floated right, PPG/ADP/team/bye collapsed into one muted summary
+  line. Losing `PlayerRowHeader` below `md` also loses its column-sort buttons, so
+  `PlayerBoardToolbar` gained a mobile-only `Select` (built from `SORTABLE_COLUMNS`,
+  moved out of `PlayerRow.tsx` so both files can use it) plus a direction-toggle
+  icon button standing in for the same functionality.
+
+Independently reviewed by a second agent pass (same process as Phase 3): re-verified
+`tsc`/`eslint`/`vitest` clean and re-derived the prop-wiring, hook-correctness, and
+responsive-breakpoint logic by hand rather than trusting the diff at face value --
+this pass had no new business logic to stress-test the way Phase 3's simulator did,
+so the review focus was correctness of composition/wiring, not algorithmic edge
+cases.
+
 ## Data model (shared across phases)
 
 ```
