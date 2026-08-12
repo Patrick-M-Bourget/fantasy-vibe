@@ -123,8 +123,6 @@ export interface LiveDraftStateActions {
   yourTeamSlot: number;
   /** Derived from `picks` filtered to `teamSlot === yourTeamSlot`, not separately tracked state. */
   yourRoster: string[];
-  /** Whether the next `currentPick`'s team slot is yours -- informational only, doesn't gate `markDrafted`. */
-  isYourPick: boolean;
 }
 
 /**
@@ -174,7 +172,6 @@ export function useLiveDraftState(config: DraftConfig): LiveDraftStateActions {
 
   const yourTeamSlot = state.pickSlot;
   const yourRoster = rosterIdsForTeamSlot(state.picks, yourTeamSlot);
-  const isYourPick = pickNumberToTeamSlot(state.currentPick, config.teamCount) === yourTeamSlot;
 
-  return { state, markDrafted, undo, reset, yourTeamSlot, yourRoster, isYourPick };
+  return { state, markDrafted, undo, reset, yourTeamSlot, yourRoster };
 }

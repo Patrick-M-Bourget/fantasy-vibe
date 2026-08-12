@@ -9,12 +9,14 @@ import type { SleeperPlayerCache, SleeperPlayerStatus } from "@/lib/types";
  * and to persist the result yourself rather than re-fetching. So: fetch once,
  * immediately filter down to the fantasy-relevant positions and the handful of
  * fields actually used, and cache *that* (not the raw dump) in localStorage
- * with a 24h TTL. `/v1/state/nfl` is tiny and fetched live every time, no
- * caching concern.
+ * with a 24h TTL. The current season is derived from `/v1/state/nfl` too, but
+ * only inside `refresh-data.ts` (a separate Node script, not this browser
+ * client) when it builds the static snapshot -- nothing in the running app
+ * needs to re-derive the season live, so this file has no `/v1/state/nfl`
+ * client of its own.
  */
 
 const SLEEPER_PLAYERS_URL = "https://api.sleeper.app/v1/players/nfl";
-const SLEEPER_STATE_URL = "https://api.sleeper.app/v1/state/nfl";
 
 const CACHE_KEY = "sleeperPlayerCache";
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -36,11 +38,6 @@ interface RawSleeperPlayer {
 }
 
 type RawSleeperPlayersResponse = Record<string, RawSleeperPlayer>;
-
-/** Shape of the raw `/v1/state/nfl` response -- only the field we read. */
-interface RawSleeperState {
-  season: string;
-}
 
 function readRawCache(): SleeperPlayerCache | null {
   let raw: string | null;
@@ -127,21 +124,4 @@ export async function refreshSleeperPlayerCache(): Promise<SleeperPlayerCache> {
 /** Synchronous read of whatever is currently cached, without triggering a fetch. Null if nothing cached yet. */
 export function getCachedSleeperPlayerStatus(): SleeperPlayerCache | null {
   return readRawCache();
-}
-
-/**
- * Current NFL season, derived live from Sleeper's `state/nfl` endpoint --
- * never hardcoded, per FR1.2. Tiny endpoint, no caching concern.
- */
-export async function getSleeperSeason(): Promise<number> {
-  const res = await fetch(SLEEPER_STATE_URL);
-  if (!res.ok) {
-    throw new Error(`Sleeper state fetch failed: ${res.status} ${res.statusText}`);
-  }
-  const state = (await res.json()) as RawSleeperState;
-  const season = Number.parseInt(state.season, 10);
-  if (!Number.isFinite(season)) {
-    throw new Error(`Sleeper state returned an unparseable season: ${state.season}`);
-  }
-  return season;
 }
