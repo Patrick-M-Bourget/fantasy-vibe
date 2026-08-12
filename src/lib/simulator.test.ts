@@ -34,7 +34,21 @@ describe("pickCandidates", () => {
   const thirdBest = player({ id: "rb-2", name: "Third Best", position: "RB" });
   const fourthBest = player({ id: "wr-2", name: "Fourth Best", position: "WR" });
   const fifthBest = player({ id: "te-1", name: "Fifth Best", position: "TE" });
-  const players = [topRb, topWr, thirdBest, fourthBest, fifthBest];
+  // Three more TEs, all tied at valueScore 0 like everyone else in this
+  // fixture, purely so TE has a normal-sized pool -- with only te-1 alone,
+  // RecommendationPanel's isPositionCliff would (correctly) flag TE as a
+  // depth cliff ("only one left") and override bestAtNeed's raw-valueScore
+  // ordering, which isn't what this test is about at all.
+  const players = [
+    topRb,
+    topWr,
+    thirdBest,
+    fourthBest,
+    fifthBest,
+    player({ id: "te-2", position: "TE" }),
+    player({ id: "te-3", position: "TE" }),
+    player({ id: "te-4", position: "TE" }),
+  ];
 
   it("leads with bestAtNeed, then bestValue, then pads with next-best-available, capped at 4", () => {
     // Empty roster: every skill position is a need, so bestAtNeed === bestValue === topRb (index 0).

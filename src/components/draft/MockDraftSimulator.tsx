@@ -293,8 +293,17 @@ export function MockDraftSimulator({
   const board = usePlayerBoard(availablePlayers);
 
   const recommendations = useMemo(
-    () => getRecommendations(rankedPlayers, draftedIds, yourRoster, config),
-    [rankedPlayers, draftedIds, yourRoster, config],
+    () =>
+      getRecommendations(
+        rankedPlayers,
+        draftedIds,
+        yourRoster,
+        config,
+        state
+          ? { picks: state.picks, currentPick: state.currentPick, yourTeamSlot: state.pickSlot }
+          : undefined,
+      ),
+    [rankedPlayers, draftedIds, yourRoster, config, state],
   );
 
   // Positions with nowhere left to go on your own roster -- previously

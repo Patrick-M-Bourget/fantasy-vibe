@@ -59,9 +59,16 @@ describe("filterPlayers", () => {
 });
 
 describe("highlightLabelFor", () => {
+  const noFlags = { isPositionCliff: false, wontSurviveToNextPick: false };
   const bestValue = roster[0];
   const bestAtNeed = roster[1];
-  const recommendations: Recommendations = { bestValue, bestAtNeed };
+  const recommendations: Recommendations = {
+    bestValue,
+    bestValueFlags: noFlags,
+    bestAtNeed,
+    bestAtNeedFlags: noFlags,
+    positionalRun: null,
+  };
 
   it("returns null when recommendations is undefined (Cheat Sheet)", () => {
     expect(highlightLabelFor(bestValue.id, undefined)).toBeNull();
@@ -76,7 +83,7 @@ describe("highlightLabelFor", () => {
   });
 
   it("combines both labels when the same player is both recommendations", () => {
-    const both: Recommendations = { bestValue, bestAtNeed: bestValue };
+    const both: Recommendations = { ...recommendations, bestAtNeed: bestValue };
     expect(highlightLabelFor(bestValue.id, both)).toBe("Best value & need");
   });
 
@@ -85,7 +92,7 @@ describe("highlightLabelFor", () => {
   });
 
   it("returns null when a recommendation is null (e.g. no open need)", () => {
-    const noNeed: Recommendations = { bestValue, bestAtNeed: null };
+    const noNeed: Recommendations = { ...recommendations, bestAtNeed: null };
     expect(highlightLabelFor(bestValue.id, noNeed)).toBe("Best value");
     expect(highlightLabelFor(roster[2].id, noNeed)).toBeNull();
   });

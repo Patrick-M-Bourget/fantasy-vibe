@@ -136,9 +136,19 @@ export function LiveDraftBoard({
   // object drives both the "Recommended" panel's two lines and PlayerBoard's
   // row-highlighting -- one call to the FR2.4 valuation function, not two
   // independently-run calls that could theoretically drift.
+  //
+  // turnContext is always about YOUR OWN next turn/history, never
+  // `pickingTeamSlot` (the "mark next pick as" dropdown, which can log a
+  // different team's pick) -- "will this survive to my next pick" only
+  // means something relative to when *you* pick again.
   const recommendations = useMemo(
-    () => getRecommendations(rankedPlayers, draftedIds, yourRoster, config),
-    [rankedPlayers, draftedIds, yourRoster, config],
+    () =>
+      getRecommendations(rankedPlayers, draftedIds, yourRoster, config, {
+        picks: state.picks,
+        currentPick: state.currentPick,
+        yourTeamSlot,
+      }),
+    [rankedPlayers, draftedIds, yourRoster, config, state.picks, state.currentPick, yourTeamSlot],
   );
 
   if (staticPlayers.length === 0) {

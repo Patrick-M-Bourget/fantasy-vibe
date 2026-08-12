@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getRecommendations } from "@/components/draft/RecommendationPanel";
-import type { DraftConfig, Player } from "@/lib/types";
+import type { DraftConfig, DraftPick, Player } from "@/lib/types";
 
 function player(overrides: Partial<Player>): Player {
   return {
@@ -193,5 +193,179 @@ describe("getRecommendations -- bestAtNeed position priority", () => {
     const result = getRecommendations(allPlayers, draftedIds, draftedIds, config);
 
     expect(result.bestAtNeed).toBeNull();
+  });
+});
+
+describe("getRecommendations -- cliff-aware bestAtNeed", () => {
+  it("prioritizes a needed position at a real depth cliff over a needed position with a higher raw valueScore but smooth depth", () => {
+    const players = [
+      player({ id: "wr-1", position: "WR", valueScore: 12 }),
+      player({ id: "wr-2", position: "WR", valueScore: 11 }),
+      player({ id: "wr-3", position: "WR", valueScore: 10 }),
+      player({ id: "wr-4", position: "WR", valueScore: 9 }),
+      player({ id: "rb-1", position: "RB", valueScore: 8 }),
+      player({ id: "rb-2", position: "RB", valueScore: 1 }),
+      player({ id: "rb-3", position: "RB", valueScore: 0.9 }),
+      player({ id: "rb-4", position: "RB", valueScore: 0.8 }),
+    ];
+
+    const result = getRecommendations(players, [], [], config);
+
+    // Without cliff-awareness this would be wr-1 (higher raw valueScore,
+    // first in sorted order among open needs) -- RB's steep gap right
+    // behind rb-1 makes it the more urgent need despite the lower score.
+    expect(result.bestAtNeed?.id).toBe("rb-1");
+    expect(result.bestAtNeedFlags.isPositionCliff).toBe(true);
+    expect(result.bestValue?.id).toBe("wr-1"); // unaffected -- still position-blind
+    expect(result.bestValueFlags.isPositionCliff).toBe(false); // WR has smooth depth
+  });
+
+  it("falls back to plain valueScore order among needs when no open need is at a cliff", () => {
+    const players = [
+      player({ id: "wr-1", position: "WR", valueScore: 12 }),
+      player({ id: "wr-2", position: "WR", valueScore: 11 }),
+      player({ id: "wr-3", position: "WR", valueScore: 10 }),
+      player({ id: "wr-4", position: "WR", valueScore: 9 }),
+      player({ id: "rb-1", position: "RB", valueScore: 8 }),
+      player({ id: "rb-2", position: "RB", valueScore: 7 }),
+      player({ id: "rb-3", position: "RB", valueScore: 6 }),
+      player({ id: "rb-4", position: "RB", valueScore: 5 }),
+    ];
+
+    const result = getRecommendations(players, [], [], config);
+
+    expect(result.bestAtNeed?.id).toBe("wr-1"); // smooth depth everywhere -- plain valueScore order wins
+  });
+});
+
+describe("getRecommendations -- turn-timing signals (turnContext)", () => {
+  // teamCount 12 (config), yourTeamSlot 1, currentPick 1 -- round 2 reverses
+  // (team 12, 11, ..., 1), so team 1's next turn is pick 24.
+  it("flags wontSurviveToNextPick when a player's ADP is earlier than your next turn", () => {
+    const wontSurvive = player({ id: "wont-survive", position: "WR", valueScore: 10, adpValue: 20 });
+    const survives = player({ id: "survives", position: "RB", valueScore: 5, adpValue: 30 });
+    const turnContext = { picks: [], currentPick: 1, yourTeamSlot: 1 };
+
+    const result = getRecommendations([wontSurvive, survives], [], [], config, turnContext);
+
+    expect(result.bestValue?.id).toBe("wont-survive");
+    expect(result.bestValueFlags.wontSurviveToNextPick).toBe(true); // adp 20 < next pick 24
+  });
+
+  it("does not flag wontSurviveToNextPick when ADP is later than your next turn", () => {
+    const survives = player({ id: "survives", position: "RB", valueScore: 5, adpValue: 30 });
+    const turnContext = { picks: [], currentPick: 1, yourTeamSlot: 1 };
+
+    const result = getRecommendations([survives], [], [], config, turnContext);
+
+    expect(result.bestValueFlags.wontSurviveToNextPick).toBe(false); // adp 30 >= next pick 24
+  });
+
+  it("does not flag wontSurviveToNextPick when ADP is null -- nothing to compare", () => {
+    const noAdp = player({ id: "no-adp", position: "RB", valueScore: 5, adpValue: null });
+    const turnContext = { picks: [], currentPick: 1, yourTeamSlot: 1 };
+
+    const result = getRecommendations([noAdp], [], [], config, turnContext);
+
+    expect(result.bestValueFlags.wontSurviveToNextPick).toBe(false);
+  });
+
+  it("never flags wontSurviveToNextPick and never detects a run when turnContext is omitted (bots)", () => {
+    const wontSurvive = player({ id: "wont-survive", position: "WR", valueScore: 10, adpValue: 20 });
+
+    const result = getRecommendations([wontSurvive], [], [], config);
+
+    expect(result.bestValueFlags.wontSurviveToNextPick).toBe(false);
+    expect(result.positionalRun).toBeNull();
+  });
+});
+
+describe("getRecommendations -- positional run detection", () => {
+  it("flags a run when at least 3 of the last 6 picks share a position", () => {
+    const picks: DraftPick[] = [
+      { pickNumber: 1, teamSlot: 1, playerId: "p1" },
+      { pickNumber: 2, teamSlot: 2, playerId: "p2" },
+      { pickNumber: 3, teamSlot: 3, playerId: "p3" },
+      { pickNumber: 4, teamSlot: 4, playerId: "p4" },
+      { pickNumber: 5, teamSlot: 5, playerId: "p5" },
+      { pickNumber: 6, teamSlot: 6, playerId: "p6" },
+    ];
+    const historicalPlayers = [
+      player({ id: "p1", position: "QB" }),
+      player({ id: "p2", position: "WR" }),
+      player({ id: "p3", position: "RB" }),
+      player({ id: "p4", position: "RB" }),
+      player({ id: "p5", position: "RB" }),
+      player({ id: "p6", position: "TE" }),
+    ];
+    const draftedIds = picks.map((p) => p.playerId);
+    const turnContext = { picks, currentPick: 7, yourTeamSlot: 1 };
+
+    const result = getRecommendations(historicalPlayers, draftedIds, [], config, turnContext);
+
+    expect(result.positionalRun).toEqual({ position: "RB", count: 3, window: 6 });
+  });
+
+  it("only scans the last 6 picks -- an old run outside the window doesn't count", () => {
+    const picks: DraftPick[] = [
+      { pickNumber: 1, teamSlot: 1, playerId: "p1" }, // RB
+      { pickNumber: 2, teamSlot: 2, playerId: "p2" }, // RB
+      { pickNumber: 3, teamSlot: 3, playerId: "p3" }, // RB -- run happened here, 4+ picks ago
+      { pickNumber: 4, teamSlot: 4, playerId: "p4" },
+      { pickNumber: 5, teamSlot: 5, playerId: "p5" },
+      { pickNumber: 6, teamSlot: 6, playerId: "p6" },
+      { pickNumber: 7, teamSlot: 7, playerId: "p7" },
+    ];
+    const historicalPlayers = [
+      player({ id: "p1", position: "RB" }),
+      player({ id: "p2", position: "RB" }),
+      player({ id: "p3", position: "RB" }),
+      player({ id: "p4", position: "QB" }),
+      player({ id: "p5", position: "WR" }),
+      player({ id: "p6", position: "TE" }),
+      player({ id: "p7", position: "K" }),
+    ];
+    const draftedIds = picks.map((p) => p.playerId);
+    const turnContext = { picks, currentPick: 8, yourTeamSlot: 1 };
+
+    const result = getRecommendations(historicalPlayers, draftedIds, [], config, turnContext);
+
+    expect(result.positionalRun).toBeNull();
+  });
+
+  it("returns null when no position dominates the recent window", () => {
+    const picks: DraftPick[] = [
+      { pickNumber: 1, teamSlot: 1, playerId: "p1" },
+      { pickNumber: 2, teamSlot: 2, playerId: "p2" },
+      { pickNumber: 3, teamSlot: 3, playerId: "p3" },
+    ];
+    const historicalPlayers = [
+      player({ id: "p1", position: "QB" }),
+      player({ id: "p2", position: "WR" }),
+      player({ id: "p3", position: "RB" }),
+    ];
+    const draftedIds = picks.map((p) => p.playerId);
+    const turnContext = { picks, currentPick: 4, yourTeamSlot: 1 };
+
+    const result = getRecommendations(historicalPlayers, draftedIds, [], config, turnContext);
+
+    expect(result.positionalRun).toBeNull();
+  });
+
+  it("returns null before enough picks exist to call anything a run", () => {
+    const picks: DraftPick[] = [
+      { pickNumber: 1, teamSlot: 1, playerId: "p1" },
+      { pickNumber: 2, teamSlot: 2, playerId: "p2" },
+    ];
+    const historicalPlayers = [
+      player({ id: "p1", position: "RB" }),
+      player({ id: "p2", position: "RB" }),
+    ];
+    const draftedIds = picks.map((p) => p.playerId);
+    const turnContext = { picks, currentPick: 3, yourTeamSlot: 1 };
+
+    const result = getRecommendations(historicalPlayers, draftedIds, [], config, turnContext);
+
+    expect(result.positionalRun).toBeNull();
   });
 });
