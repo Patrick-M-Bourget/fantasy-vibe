@@ -13,12 +13,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { DraftConfigForm } from "@/components/draft/DraftConfigForm";
+import { DraftStatusPill } from "@/components/draft/DraftStatusPill";
 import { TierBadge } from "@/components/draft/TierBadge";
 import { PlayerRow, PlayerRowHeader } from "@/components/draft/PlayerRow";
 import { PlayerBoard } from "@/components/draft/PlayerBoard";
+import { PickLog } from "@/components/draft/PickLog";
 import { RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
-import { DEFAULT_ROSTER_SLOTS, type DraftConfig, type Player } from "@/lib/types";
+import { DEFAULT_ROSTER_SLOTS, type DraftConfig, type DraftPick, type Player } from "@/lib/types";
 
 const GALLERY_CONFIG: DraftConfig = {
   teamCount: 12,
@@ -84,6 +86,11 @@ const GALLERY_PLAYERS: Player[] = [
     valueScore: -5,
     tier: 2,
   },
+];
+
+const GALLERY_PICKS: DraftPick[] = [
+  { pickNumber: 1, teamSlot: 1, playerId: "g1" },
+  { pickNumber: 2, teamSlot: 2, playerId: "g2" },
 ];
 
 /**
@@ -223,6 +230,23 @@ export function LibraryView() {
         <div className="w-64">
           <RecommendationPanel
             recommendations={getRecommendations(GALLERY_PLAYERS, ["g2"], ["g2"], GALLERY_CONFIG)}
+          />
+        </div>
+      </GallerySection>
+
+      <GallerySection title="DraftStatusPill (shared by Live Draft and Mock Draft's page headers)">
+        <DraftStatusPill round={1} pick={1} onTheClock={2} isYourTurn={false} />
+        <DraftStatusPill round={1} pick={2} onTheClock={1} isYourTurn={true} />
+      </GallerySection>
+
+      <GallerySection title="PickLog (shared by Live Draft's sidebar and Mock Draft's in-progress view)">
+        <div className="w-full max-w-sm">
+          <PickLog
+            picks={GALLERY_PICKS}
+            teamCount={GALLERY_CONFIG.teamCount}
+            yourTeamSlot={1}
+            playerById={new Map(GALLERY_PLAYERS.map((p) => [p.id, p]))}
+            emptyMessage="No picks yet."
           />
         </div>
       </GallerySection>
