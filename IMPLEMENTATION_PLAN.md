@@ -301,6 +301,46 @@ separate timing bug in exactly when DST/K become eligible at all.
   real-stats tie-break; DST-before-K ordering holding even when K's real
   stats are better).
 
+## Phase 3.7 — Roster-slot capacity enforcement — done
+
+User report: previously able to draft more players to a position/bench than
+the configured roster actually allowed, in both Live Draft and Mock Draft.
+Traced to the actual cause: `addPick`/`markDrafted` unconditionally appended
+a pick with no capacity check anywhere in the chain, and `bucketRoster`
+(RosterPanel.tsx) was only ever a greedy *display* bucketer -- documented as
+letting bench "exceed configured capacity ... still shown for visibility,"
+never intended as an enforcement gate, but nothing else filled that role
+either. Confirmed via a grep of `PRD.md`/`IMPLEMENTATION_PLAN.md` that this
+was never a deliberate non-goal (unlike e.g. manual rank overrides) -- a
+real gap, not a documented design choice.
+
+- **`blockedPositions` (`RosterPanel.tsx`, new):** given a roster and a
+  position, true iff the named slot, FLEX (if eligible), and bench are all
+  simultaneously full for that position -- i.e. genuinely nowhere left for
+  another player of that position to go. Reuses `bucketRoster`'s own bucket
+  state rather than re-deriving placement logic a second time.
+- **Enforcement point:** `handleSelect` in both `LiveDraftBoard.tsx` and
+  `MockDraftSimulator.tsx` -- the sole path from a UI click to `markDrafted`
+  for human-initiated picks (bots call `markDrafted` directly from
+  `simulator.ts`, already capacity-safe since Phase 3.6's stress-test fix,
+  so they don't need this gate). Live Draft blocks against whichever team
+  the pick is currently attributed to (`pickingTeamSlot`, not always "you"
+  -- FR2.1 lets you log any team's pick); Mock Draft blocks against your own
+  roster, since you're the only one who ever picks through this UI.
+- **Visible before you click, not just rejected after:** `PlayerRow` gained
+  a `disabled` prop -- a blocked row shows a "Roster full" badge, dims, and
+  drops its click/keyboard handlers entirely, rather than silently no-oping
+  a click with no explanation. `RecommendationPanel`'s "Pick" buttons get
+  the same treatment (disabled + relabeled) for the rare case a
+  position-blind `bestValue` recommendation lands on an already-full
+  position. Both wired through the same `blockedPositions` set the caller
+  already computed once, not recomputed per row.
+- **Unit-tested** (`RosterPanel.test.ts`): empty roster blocks nothing; a
+  full named slot alone doesn't block (bench/FLEX can still absorb it);
+  FLEX-eligible and non-FLEX-eligible positions both correctly require
+  named+FLEX(if applicable)+bench all full before blocking; an untouched
+  position never blocks just because a different one is full.
+
 ## Data model (shared across phases)
 
 ```
