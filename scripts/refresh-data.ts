@@ -40,9 +40,12 @@
  * Player universe boundary (IMPLEMENTATION_PLAN.md "Player universe
  * boundary"): keep QB/RB/WR/TE/DST/K, then keep a player iff they have
  * `seasonStats.length > 0` (QB/RB/WR/TE), `dstSeasonStats.length > 0` (DST),
- * `kickerSeasonStats.length > 0` (K), OR a non-null ADP in at least one of
- * the 12 (teamCount, format) buckets above. No separate Sleeper active/
- * status filter -- deliberately dropped, see the comment on buildUniverse().
+ * `kickerSeasonStats.length > 0` (K), a non-null ADP in at least one of
+ * the 12 (teamCount, format) buckets above, OR a real depth-chart slot per
+ * Sleeper's own `depth_chart_order` (added for rookies -- see the relevance
+ * filter's own comment in main() for why stats/ADP alone silently dropped
+ * ~90% of active rookies). No separate Sleeper active/status filter --
+ * deliberately dropped, see the comment on buildUniverse().
  *
  * id-overrides.json shape (src/data/id-overrides.json, committed, hand-maintained):
  *   An array of `{ ffcName, ffcPosition, ffcTeam, sleeperId }` records. Each
@@ -269,6 +272,7 @@ interface SleeperPlayerRaw {
   team: string | null;
   active: boolean;
   gsis_id: string | null;
+  depth_chart_order: number | null;
 }
 
 interface UniversePlayer {
@@ -277,6 +281,8 @@ interface UniversePlayer {
   position: Position;
   team: string;
   gsisId: string | null;
+  /** Sleeper's own depth-chart slot (1 = starter) for this player's position group -- null if not currently listed on one. See "Player universe boundary" point 2's use of this below. */
+  depthChartOrder: number | null;
 }
 
 interface FfcAdpPlayer {
@@ -368,6 +374,7 @@ function buildUniverse(raw: Record<string, SleeperPlayerRaw>): UniversePlayer[] 
       position: mappedPosition,
       team: p.team ?? "",
       gsisId: ownGsisId,
+      depthChartOrder: p.depth_chart_order ?? null,
     });
   }
   return universe;
@@ -873,21 +880,41 @@ async function main() {
   console.log("[7/8] Applying relevance filter (Player universe boundary point 2)...");
   // Keep a player iff they have real production in the lookback window
   // (checked via whichever of the three stats maps applies to their
-  // position) OR they showed up in at least one of the 12 ADP buckets. This
-  // is the single existence-based rule from IMPLEMENTATION_PLAN.md's "Player
+  // position), OR they showed up in at least one of the 12 ADP buckets, OR
+  // Sleeper currently lists them on their team's real depth chart
+  // (`depthChartOrder !== null`). This is IMPLEMENTATION_PLAN.md's "Player
   // universe boundary" -- no separate active/status check layered on top.
-  const relevantUniverse = universe.filter((p) => {
-    const hasStats =
-      p.position === "DST"
-        ? (dstStatsByTeam.get(p.team)?.size ?? 0) > 0
-        : p.position === "K"
-          ? !!(p.gsisId && (kickerBySeasonByGsis.get(p.gsisId)?.size ?? 0) > 0)
-          : !!(p.gsisId && (skillBySeasonByGsis.get(p.gsisId)?.size ?? 0) > 0);
-    return hasStats || matchedSleeperIds.has(p.sleeperId);
-  });
+  //
+  // The depth-chart clause exists specifically for rookies: they have no
+  // prior-season stats by construction, and FFC's ADP only covers players
+  // people are actually drafting in mocks -- a real, currently-rostered
+  // rookie (e.g. a WR3/WR4 a team drafted or signed) can legitimately have
+  // neither, and was being silently dropped entirely. Verified live
+  // 2026-08-31: 294 of 316 active rookies in Sleeper's own data had no
+  // stats and no ADP match; of those, 60 have a real depth-chart slot
+  // (`depth_chart_order` 1-7) -- the other 234 have no depth-chart listing
+  // at all (genuine camp bodies) and stay excluded. Deliberately NOT
+  // "include every active rookie" -- that would have flooded the sheet
+  // with players who have ~0 realistic chance of fantasy relevance this
+  // season; a real depth-chart slot is a meaningfully stronger signal.
+  function hasRealProduction(p: UniversePlayer): boolean {
+    return p.position === "DST"
+      ? (dstStatsByTeam.get(p.team)?.size ?? 0) > 0
+      : p.position === "K"
+        ? !!(p.gsisId && (kickerBySeasonByGsis.get(p.gsisId)?.size ?? 0) > 0)
+        : !!(p.gsisId && (skillBySeasonByGsis.get(p.gsisId)?.size ?? 0) > 0);
+  }
+
+  const relevantUniverse = universe.filter(
+    (p) => hasRealProduction(p) || matchedSleeperIds.has(p.sleeperId) || p.depthChartOrder !== null,
+  );
+  const keptViaDepthChartOnly = relevantUniverse.filter(
+    (p) => !hasRealProduction(p) && !matchedSleeperIds.has(p.sleeperId) && p.depthChartOrder !== null,
+  ).length;
   console.log(
     `  relevance filter: ${universe.length} -> ${relevantUniverse.length} players` +
-      ` (dropped ${universe.length - relevantUniverse.length} with no seasonStats and no ADP match in any bucket)\n`,
+      ` (dropped ${universe.length - relevantUniverse.length} with no seasonStats, no ADP match in any` +
+      ` bucket, and no depth-chart slot; ${keptViaDepthChartOnly} kept via depth-chart slot alone)\n`,
   );
 
   // Match/unmatch summary is computed over the final, shipped universe --

@@ -34,7 +34,7 @@ Two real Tailwind v4 gotchas were hit and fixed building this phase — see `.ag
 **Player universe boundary** (decided explicitly, not left as an ad-hoc filter):
 
 1. **Position**: one of QB/RB/WR/TE/DST/K. Everything else (OL/DL/LB/DB, other sports, etc.) is dropped at the Sleeper-universe-selection step.
-2. **Relevance**: keep a player if `seasonStats.length > 0` (real production in the lookback window) **OR** `adp[bucket][format]` is non-null for **at least one** of the 12 team-count/scoring-format combinations. Drop otherwise — this is what actually removes the retired-player noise (no current-season stats, not in anyone's current ADP), while still keeping every rookie (ADP-only, no prior stats by definition) and every real deep-sleeper-with-production case (stats but no current ADP, ranked via `rankings.ts`'s VORP-only fallback).
+2. **Relevance**: keep a player if `seasonStats.length > 0` (real production in the lookback window), `adp[bucket][format]` is non-null for **at least one** of the 12 team-count/scoring-format combinations, **or Sleeper currently lists them on their team's real depth chart** (`depth_chart_order` non-null -- added in Phase 3.11 after this "keeps every rookie via ADP" claim turned out false at scale, see that phase entry). Drop otherwise — this is what actually removes the retired-player noise (no current-season stats, not in anyone's current ADP, not on a depth chart), while keeping every real deep-sleeper-with-production case (stats but no current ADP, ranked via `rankings.ts`'s VORP-only fallback) and every rookie with either an ADP entry or a genuine roster spot.
 3. **No separate Sleeper status/active filter.** One existence-based rule is easier to reason about than two overlapping, partially-redundant heuristics, and Sleeper's status fields were already shown unreliable for exactly this purpose.
 4. **Stats lookback stays at 2 seasons, recency-weighted** (0.7 most-recent / 0.3 older, matching `scoring.ts`'s existing formula) — a checkpoint confirming the original design, not a change.
 
@@ -488,6 +488,54 @@ list) -- not RosterPanel, PickLog, or the draft-complete summary grids.
   in Live Draft and Mock Draft, an edit made from Mock Draft reflecting
   back on Cheat Sheet, and the mobile stacked-card variant. 153/153 tests,
   `tsc -b` and `eslint` clean (same pre-existing warning category only).
+
+## Phase 3.11 — Rookie coverage gap (depth-chart relevance signal) — done
+
+User report: specific named rookies (Denzel Boston, Antonio Williams, Ted
+Hurst) missing from the app. Investigated live rather than patching those 3
+names: of 316 active rookies in Sleeper's own player data, **294 were
+missing** -- the "Player universe boundary" rule (FR1.2/1.3.2) keeps a
+player only via prior-season stats (rookies have none by construction) or
+an FFC ADP match, and FFC's community-mock-draft ADP simply doesn't cover
+every rookie a team has actually rostered. Denzel Boston made it in only
+because FFC happened to have him ranked; Antonio Williams and Ted Hurst
+didn't, despite Sleeper listing both on a real depth-chart slot (WR3/WR4 --
+the same tier Boston sits at).
+
+- **Signal chosen after checking what's actually available, not a guess:**
+  Sleeper's own player dump (already fetched in step 2, no new API call)
+  includes `depth_chart_order` -- whether a player currently holds a real
+  slot on their team's depth chart. Checked live: of the 294 missing
+  rookies, only 60 have one; the other 234 have no depth-chart listing at
+  all (genuine camp bodies). Confirmed with the user before implementing:
+  add the 60ish via this signal, not all 294 -- "recently listed" should
+  mean "actually on the roster," not "any name in Sleeper's database."
+- **`refresh-data.ts`:** `UniversePlayer` gains `depthChartOrder` (captured
+  in `buildUniverse()`, straight from the already-fetched Sleeper dump).
+  The relevance filter's OR gains a third clause: `depthChartOrder !==
+  null`. New diagnostic log line reports how many were kept via this
+  signal alone (90 in the first live run -- more than the 60 rookie-only
+  estimate, since the signal isn't rookie-gated; it also catches non-rookie
+  veterans with a real slot but no stats/ADP yet, e.g. a recent signing).
+- **Real second bug this forced a fix for, in `rankings.ts`:** even once
+  shipped in `players.json`, a player with neither VORP nor ADP was still
+  being silently dropped at runtime -- `buildRankings`'s blend step had a
+  bare `continue` for "nothing to rank on." Confirmed with the user first:
+  these players should still be *shown* (findable by search/position
+  filter, PPG/ADP reading "--"), landing in the same tier number as the
+  worst-ranked evaluated player -- not a 7th tier, not excluded from the
+  k-means tiering input (a cluster of identical sentinel valueScores would
+  have distorted tier boundaries for everyone else), sorted by name among
+  themselves. `Player.projectedPoints` (Phase 3.9) still populates
+  normally for them where Sleeper has a projection, since that's an
+  independent signal from VORP/ADP.
+- **Verified**: `npm run refresh-data` run live end-to-end -- universe grew
+  842 -> 932 players (90 kept via depth-chart slot alone), all three
+  reported names confirmed present and correctly positioned (Ted Hurst:
+  Tier 6, PPG/ADP "--", PROJ 97.9 from Sleeper's own projection). 4 new
+  `rankings.test.ts` cases (shown not dropped, correct bottom tier,
+  doesn't distort other players' tiers, multiple unranked players sort by
+  name). 157/157 tests, `tsc -b` and `eslint` clean.
 
 ## Data model (shared across phases)
 

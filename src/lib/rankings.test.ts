@@ -366,6 +366,83 @@ describe("buildRankings -- projectedPoints (display-only)", () => {
   });
 });
 
+describe("buildRankings -- unranked players (no stats, no ADP in any bucket)", () => {
+  // All 12 (teamCount x format) buckets null -- distinct from adp()'s
+  // "standard" filled, everything else null" fixture, which still gives a
+  // player real ADP signal under "standard" scoring.
+  function noAdp(): StaticPlayerRecord["adp"] {
+    const emptyFormat = { standard: null, "half-ppr": null, ppr: null };
+    return { 8: emptyFormat, 10: emptyFormat, 12: emptyFormat, 14: emptyFormat };
+  }
+
+  function unrankedRecord(id: string, name: string): StaticPlayerRecord {
+    return {
+      id,
+      name,
+      position: "WR",
+      team: "ZZZ",
+      adp: noAdp(),
+      seasonStats: [], // rookie -- no prior-season stats
+      dstSeasonStats: [],
+      kickerSeasonStats: [],
+      byeWeek: null,
+      projectedPoints: noProjection(),
+    };
+  }
+
+  it("is shown, not silently dropped, with -- for everything the algorithm has no signal on", () => {
+    const withUnranked = [...records, unrankedRecord("depth-rookie", "Depth Rookie")];
+    const players = buildRankings(withUnranked, config);
+    const rookie = players.find((p) => p.id === "depth-rookie");
+
+    expect(rookie).toBeDefined();
+    expect(rookie?.pointsPerGame).toBeNull();
+    expect(rookie?.adpValue).toBeNull();
+    expect(rookie?.adpRank).toBeNull();
+    expect(rookie?.vorp).toBeNull();
+  });
+
+  it("lands in the same tier as the worst-ranked evaluated player, not a 7th tier or ahead of anyone real", () => {
+    const baseline = buildRankings(records, config);
+    const worstRealTier = baseline[baseline.length - 1].tier;
+
+    const withUnranked = [...records, unrankedRecord("depth-rookie", "Depth Rookie")];
+    const players = buildRankings(withUnranked, config);
+    const rookie = players.find((p) => p.id === "depth-rookie")!;
+
+    expect(rookie.tier).toBe(worstRealTier);
+    // Sorts after every evaluated player, not intermixed by array position.
+    expect(players.indexOf(rookie)).toBe(players.length - 1);
+  });
+
+  it("does not affect tiering/valueScore for any evaluated player -- excluded from the k-means input", () => {
+    const baseline = buildRankings(records, config);
+    const withUnranked = buildRankings(
+      [...records, unrankedRecord("depth-rookie", "Depth Rookie")],
+      config,
+    );
+    const withoutRookie = withUnranked.filter((p) => p.id !== "depth-rookie");
+
+    expect(withoutRookie.map((p) => ({ id: p.id, valueScore: p.valueScore, tier: p.tier }))).toEqual(
+      baseline.map((p) => ({ id: p.id, valueScore: p.valueScore, tier: p.tier })),
+    );
+  });
+
+  it("sorts multiple unranked players by name", () => {
+    const withUnranked = [
+      ...records,
+      unrankedRecord("z-rookie", "Zed Rookie"),
+      unrankedRecord("a-rookie", "Amy Rookie"),
+    ];
+    const players = buildRankings(withUnranked, config);
+    const unrankedIds = players
+      .filter((p) => p.id === "z-rookie" || p.id === "a-rookie")
+      .map((p) => p.id);
+
+    expect(unrankedIds).toEqual(["a-rookie", "z-rookie"]);
+  });
+});
+
 describe("buildRankings -- tiering stays balanced at real scale (regression)", () => {
   // The actual bug this guards against: on a real 797-player dataset, the
   // *previous* tiering approach (top-5-largest-gaps) put 758 of them in a

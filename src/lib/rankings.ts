@@ -258,13 +258,23 @@ function assignTiers(count: number, boundaries: number[]): number[] {
  *    has no data for the others).
  * 4. Blend: 50/50 z-scored VORP + z-scored (inverted) ADP when both exist
  *    (QB/RB/WR/TE only); 100% ADP otherwise (DST/K always, plus rookies or
- *    anyone else missing a computed VORP); excluded entirely when neither
- *    exists. Z-scores, not rank positions -- see zScoreMap's doc comment for
- *    why rank-blending breaks tiering.
+ *    anyone else missing a computed VORP). A player with NEITHER (no stats,
+ *    no ADP match in any bucket -- e.g. a rookie `refresh-data.ts` kept
+ *    only via a real depth-chart slot, not ADP) has nothing to rank on, but
+ *    is still shown, not dropped -- see the `unranked` handling below.
+ *    Z-scores, not rank positions -- see zScoreMap's doc comment for why
+ *    rank-blending breaks tiering.
  * 5. Sort descending by valueScore.
  * 6. Tier via 1D k-means on the sorted valueScore distribution (<=6 tiers) --
  *    see `computeTierBoundaries`'s doc comment for why this replaced an
  *    earlier "largest gaps" approach that broke down at real scale.
+ * 7. Players with no ranking signal at all are appended after tiering,
+ *    landing in the SAME tier number as the worst-ranked evaluated player
+ *    (not a 7th tier, not sorted ahead of anyone the algorithm actually
+ *    evaluated) -- deliberately excluded from the k-means input in step 6,
+ *    since a cluster of identical sentinel values would distort tier
+ *    boundaries for everyone else. "Findable, not ranked": still shown,
+ *    filterable by position, searchable by name; PPG/ADP just read "--".
  */
 export function buildRankings(
   records: StaticPlayerRecord[],
@@ -304,6 +314,7 @@ export function buildRankings(
   }
 
   const blended: Blended[] = [];
+  const unranked: PpgEntry[] = []; // neither vorp nor adp -- see step 7 in the doc comment above
   for (const entry of ppgEntries) {
     const id = entry.record.id;
     const vorp = vorpById.get(id) ?? null;
@@ -323,7 +334,8 @@ export function buildRankings(
       // excluding them, since they still have a legitimate stats-based signal to rank on.
       valueScore = vorpZ;
     } else {
-      continue; // neither vorp nor adp -- nothing to rank on, excluded
+      unranked.push(entry);
+      continue;
     }
 
     blended.push({
@@ -341,7 +353,7 @@ export function buildRankings(
   const boundaries = computeTierBoundaries(valueScores);
   const tiers = assignTiers(blended.length, boundaries);
 
-  return blended.map((b, index) => {
+  const rankedPlayers: Player[] = blended.map((b, index) => {
     const status = statusById.get(b.entry.record.id);
     const record = b.entry.record;
     return {
@@ -360,4 +372,33 @@ export function buildRankings(
       tier: tiers[index],
     };
   });
+
+  // Same tier number as the worst-ranked evaluated player above (not a 7th
+  // tier) -- `tiers` is built in the same best-to-worst order as `blended`,
+  // so its last entry is guaranteed the highest (worst) tier number.
+  // Falls back to 1 only if there were no evaluated players at all.
+  const bottomTier = tiers.length > 0 ? tiers[tiers.length - 1] : 1;
+  const unrankedPlayers: Player[] = [...unranked]
+    .sort((a, b) => a.record.name.localeCompare(b.record.name))
+    .map((entry) => {
+      const status = statusById.get(entry.record.id);
+      const record = entry.record;
+      return {
+        id: record.id,
+        name: record.name,
+        position: record.position,
+        team: status?.team ?? record.team,
+        byeWeek: record.byeWeek,
+        injuryStatus: status?.injuryStatus ?? null,
+        adpRank: null,
+        adpValue: null,
+        pointsPerGame: entry.pointsPerGame,
+        projectedPoints: record.projectedPoints[config.scoringType],
+        vorp: null,
+        valueScore: Number.NEGATIVE_INFINITY,
+        tier: bottomTier,
+      };
+    });
+
+  return [...rankedPlayers, ...unrankedPlayers];
 }
