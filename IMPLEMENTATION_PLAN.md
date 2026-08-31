@@ -67,7 +67,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - **FR2.1** Manual pick tracking: search-and-mark any player as drafted by anyone (via `PlayerBoard`'s `onSelect`), works with any real-world draft platform. Marking appends a `DraftPick` to `DraftState.picks`.
 - **FR2.2** Undo: a visible "undo last pick" action pops the most recent `DraftPick`. A discreet icon button next to it (`useLiveDraftState`'s `reset`) restarts the draft from scratch -- wipes every pick, back to pick 1 -- gated behind an `AlertDialog` confirm step since it's destructive and, unlike undo, not a single step you can walk back.
 - **FR2.3** Two-column layout: `PlayerBoard` (available players, shrinks as picks are made) on the left; `RosterPanel` + `RecommendationPanel` stacked in a right sidebar. Inherits `PlayerRow`'s injury badge from FR1.4 automatically since it's the same shared component.
-- **FR2.4** Recommendations: "best value available" and "best value at a position you still need" (using Phase 1's roster construction) — this valuation function is the single implementation Phase 3's AI opponents also call (see FR3.1), not a parallel one.
+- **FR2.4** Recommendations: "best value available" and "best value at a position you still need" (using Phase 1's roster construction) — this valuation function is the single implementation Phase 3's AI opponents also call (see FR3.1), not a parallel one. (Phase 3.12 added optional personal preferences on top -- exclude QB/DST, a kicker round threshold -- applied only to your own panel, never to Phase 3's bots; see that phase entry.)
 - **FR2.5** Persistence: `liveDraftState` auto-saves to `localStorage` on every change, restores on reload. `DraftConfig`'s team count/pick slot lock as soon as `picks` is non-empty.
 
 ## Phase 2.5 — UI/UX Polish — done
@@ -537,10 +537,74 @@ the same tier Boston sits at).
   doesn't distort other players' tiers, multiple unranked players sort by
   name). 157/157 tests, `tsc -b` and `eslint` clean.
 
+## Phase 3.12 — Personal recommendation preferences (Config toggles) — done
+
+User request: "don't recommend QBs, I'll pick it myself," "don't recommend
+defenses," "don't recommend kickers until round 10+" -- three real-world
+drafting preferences as Config toggles. Asked clarifying questions first
+since `getRecommendations` (RecommendationPanel.tsx) has three call sites,
+not one: your own Live Draft panel, your own Mock Draft panel, and
+`simulator.ts`'s bot pick logic (every bot opponent in Mock Draft). Two
+decisions confirmed with the user before implementing:
+
+- **Scope: your own panel only, never bots.** Bots represent other real
+  drafters, who don't share your personal preferences -- and this is also
+  the only option that works cleanly, since bots never carry turn/round
+  context today (`simulator.ts` calls `getRecommendations` with no
+  `turnContext`), so a round-based kicker rule couldn't even be computed
+  for them without new plumbing.
+- **Kicker gating: round threshold ONLY, doesn't stack with the existing
+  "no slack left" rule.** A kicker becomes eligible purely once the
+  current round >= your threshold, regardless of bench state -- simpler,
+  matches what was described literally. (DST keeps the unchanged
+  `noSlackLeft` gate when not excluded entirely.)
+
+- **`types.ts`:** new `RecommendationSettings { excludeQB, excludeDST,
+  kickerMinRound }` + `DEFAULT_RECOMMENDATION_SETTINGS` (`kickerMinRound:
+  10`), nested on `DraftConfig.recommendationSettings` (same
+  partial-merge-safe persistence pattern as `rosterSlots` in
+  `draftConfig.ts`).
+- **`RecommendationPanel.tsx` (`getRecommendations`):** gains an optional
+  6th parameter, `preferences?: RecommendationSettings` -- omitted entirely
+  by `simulator.ts`'s bot call site (unaffected, old behavior exactly),
+  passed by both of your own panels as `config.recommendationSettings`.
+  `excludeQB`/`excludeDST` are enforced once, by filtering the `available`
+  pool itself at the top of the function, so `bestValue`, `bestAtNeed`, and
+  even cliff-detection all naturally never consider an excluded position --
+  no need to re-check the exclusion in several separate places. K's
+  eligibility (`kickerEligible`) and DST's (`dstEligible`) are now computed
+  independently instead of sharing one `draftOutOfSlack` flag: DST always
+  uses `noSlackLeft`; K uses that too when no preferences were given (bots)
+  but switches to a pure round check (`currentRound >= kickerMinRound`,
+  derived from `turnContext.currentPick` via `pickNumberToRound`) once
+  preferences ARE given. A real interaction worth knowing: once ANY
+  preferences object is passed, K's gate is always round-based, even if the
+  caller left `kickerMinRound` at its default -- with preferences given but
+  no `turnContext` (Mock Draft's setup screen, before a run exists), K
+  simply isn't eligible yet rather than falling back to the old rule.
+- **`DraftConfigForm.tsx`:** new "Recommendations" card -- two `Switch`
+  toggles (new `components/ui/switch.tsx`, built on the `radix-ui` unified
+  package already a dependency for `Select`/`Tabs`/etc., so no new
+  dependency needed) plus a number input for the kicker round threshold.
+- **Verified**: 6 new `RecommendationPanel.test.ts` cases (QB excluded from
+  both lines even as the objective top pick, DST excluded even once
+  eligible, kicker round-gate ignoring bench state, preferences-without-
+  turnContext leaves K ineligible rather than throwing, bots fully
+  unaffected even when config's own preferences are maximally strict).
+  Live-verified in the running dev server: the Config toggles persist and
+  render correctly, and -- after discovering the first live check was
+  inconclusive because the current top-`valueScore` player already wasn't
+  a QB (PPG-sorted tier display isn't the same order as `valueScore`) --
+  confirmed definitively by drafting away every player ranked ahead of a
+  QB: `excludeQB=false` correctly recommends the QB as "Best at need";
+  `excludeQB=true` correctly skips it for the next-best need. 164/164
+  tests, `tsc -b` and `eslint` clean (same pre-existing warning category
+  only).
+
 ## Data model (shared across phases)
 
 ```
-DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,DST,K,BENCH}, rounds }
+DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,DST,K,BENCH}, rounds, recommendationSettings: {excludeQB,excludeDST,kickerMinRound} }
 Player { id, name, team, position, byeWeek, injuryStatus, adpRank, adpValue, pointsPerGame, projectedPoints, vorp, valueScore, tier }
 DraftPick { pickNumber, teamSlot, playerId }
 DraftState { pickSlot, picks: DraftPick[], currentPick: number }

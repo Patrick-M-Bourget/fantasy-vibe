@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chooseBotPick, pickCandidates, simulateBotPick } from "@/lib/simulator";
+import { DEFAULT_RECOMMENDATION_SETTINGS } from "@/lib/types";
 import type { DraftConfig, Player } from "@/lib/types";
 
 function player(overrides: Partial<Player>): Player {
@@ -27,6 +28,7 @@ const config: DraftConfig = {
   scoringType: "ppr",
   rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
   rounds: 15,
+  recommendationSettings: DEFAULT_RECOMMENDATION_SETTINGS,
 };
 
 describe("pickCandidates", () => {
@@ -98,6 +100,7 @@ describe("pickCandidates", () => {
       scoringType: "ppr",
       rosterSlots: { QB: 1, RB: 1, WR: 1, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 0 },
       rounds: 6, // matches rosterSlots' own total here -- see the rounds-vs-rosterSlots test below for the case where they diverge
+      recommendationSettings: DEFAULT_RECOMMENDATION_SETTINGS,
     };
     // A top-ranked skill player still sits at the head of the ranked list --
     // exactly the scenario that used to let a bot ignore its last real need
@@ -146,6 +149,7 @@ describe("pickCandidates", () => {
       scoringType: "ppr",
       rosterSlots: { QB: 1, RB: 1, WR: 1, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 4 }, // sums to 10
       rounds: 6, // but this draft only runs 6 rounds
+      recommendationSettings: DEFAULT_RECOMMENDATION_SETTINGS,
     };
     const topSkillPlayer = player({ id: "skill-1", name: "Top Skill Player", position: "WR" });
     const theOnlyDst = player({ id: "dst-1", name: "The Only DST", position: "DST" });

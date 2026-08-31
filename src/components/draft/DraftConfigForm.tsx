@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
 import { useDraftConfig } from "@/lib/draftConfig";
 import { hasLiveDraftPicks } from "@/lib/draftState";
 import {
@@ -19,7 +20,13 @@ import {
   getSleeperPlayerCache,
   refreshSleeperPlayerCache,
 } from "@/lib/sleeper";
-import type { RefreshDataMeta, RosterSlots, ScoringType, SleeperPlayerCache } from "@/lib/types";
+import type {
+  RecommendationSettings,
+  RefreshDataMeta,
+  RosterSlots,
+  ScoringType,
+  SleeperPlayerCache,
+} from "@/lib/types";
 
 /**
  * FR1.1 -- single-page draft config form (not a wizard): team count, pick
@@ -140,6 +147,16 @@ export function DraftConfigForm() {
       const parsed = Number.parseInt(value, 10);
       const count = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
       setConfig({ ...config, rosterSlots: { ...config.rosterSlots, [key]: count } });
+    },
+    [config, setConfig],
+  );
+
+  const handleRecommendationSettingChange = useCallback(
+    <K extends keyof RecommendationSettings>(key: K, value: RecommendationSettings[K]) => {
+      setConfig({
+        ...config,
+        recommendationSettings: { ...config.recommendationSettings, [key]: value },
+      });
     },
     [config, setConfig],
   );
@@ -282,6 +299,67 @@ export function DraftConfigForm() {
           <p className="text-body-sm leading-body-sm text-muted-foreground">
             Changes save automatically.
           </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Recommendations</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <p className="text-body-sm leading-body-sm text-muted-foreground">
+            Personal to your own "Recommended" panel in Live Draft and Mock Draft --
+            bot opponents in Mock Draft aren't affected, since they represent other
+            real drafters who don't share your preferences.
+          </p>
+
+          <div className="flex items-center justify-between header-gap">
+            <div className="space-y-0.5">
+              <Label htmlFor="exclude-qb">Don&apos;t recommend QBs</Label>
+              <p className="text-body-sm leading-body-sm text-muted-foreground">
+                I&apos;ll pick my quarterback myself -- exclude QB from both recommendation lines.
+              </p>
+            </div>
+            <Switch
+              id="exclude-qb"
+              checked={config.recommendationSettings.excludeQB}
+              onCheckedChange={(checked) => handleRecommendationSettingChange("excludeQB", checked)}
+            />
+          </div>
+
+          <div className="flex items-center justify-between header-gap">
+            <div className="space-y-0.5">
+              <Label htmlFor="exclude-dst">Don&apos;t recommend defenses</Label>
+              <p className="text-body-sm leading-body-sm text-muted-foreground">
+                Exclude DST from both recommendation lines entirely.
+              </p>
+            </div>
+            <Switch
+              id="exclude-dst"
+              checked={config.recommendationSettings.excludeDST}
+              onCheckedChange={(checked) => handleRecommendationSettingChange("excludeDST", checked)}
+            />
+          </div>
+
+          <div className="grid inline-gap max-w-64">
+            <Label htmlFor="kicker-min-round">Don&apos;t recommend a kicker before round</Label>
+            <Input
+              id="kicker-min-round"
+              type="number"
+              min={1}
+              value={config.recommendationSettings.kickerMinRound}
+              onChange={(e) => {
+                const parsed = Number.parseInt(e.target.value, 10);
+                const kickerMinRound = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+                handleRecommendationSettingChange("kickerMinRound", kickerMinRound);
+              }}
+            />
+            <p className="text-body-sm leading-body-sm text-muted-foreground">
+              A kicker only shows up as "Best at need" once the draft reaches this round --
+              replaces the usual "wait until the roster has no room left" rule for kickers
+              specifically.
+            </p>
+          </div>
         </CardContent>
       </Card>
 

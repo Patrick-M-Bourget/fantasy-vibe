@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getRecommendations } from "@/components/draft/RecommendationPanel";
+import { DEFAULT_RECOMMENDATION_SETTINGS } from "@/lib/types";
 import type { DraftConfig, DraftPick, Player } from "@/lib/types";
 
 function player(overrides: Partial<Player>): Player {
@@ -27,6 +28,7 @@ const config: DraftConfig = {
   scoringType: "ppr",
   rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
   rounds: 15,
+  recommendationSettings: DEFAULT_RECOMMENDATION_SETTINGS,
 };
 
 describe("getRecommendations -- bestAtNeed position priority", () => {
@@ -195,6 +197,160 @@ describe("getRecommendations -- bestAtNeed position priority", () => {
     const result = getRecommendations(allPlayers, draftedIds, draftedIds, config);
 
     expect(result.bestAtNeed).toBeNull();
+  });
+});
+
+describe("getRecommendations -- recommendation preferences (personal, human-only)", () => {
+  // A full 13-player roster (every named/FLEX/bench slot filled) except DST
+  // and K -- matches this file's existing "falls back to DST/K" fixture, so
+  // both stay open needs to isolate each preference's effect on them.
+  const rosterFullExceptDstK = [
+    player({ id: "qb-own", position: "QB" }),
+    player({ id: "rb-own-1", position: "RB" }),
+    player({ id: "rb-own-2", position: "RB" }),
+    player({ id: "wr-own-1", position: "WR" }),
+    player({ id: "wr-own-2", position: "WR" }),
+    player({ id: "te-own", position: "TE" }),
+    player({ id: "flex-own", position: "RB" }),
+    player({ id: "bench-own-1", position: "RB" }),
+    player({ id: "bench-own-2", position: "RB" }),
+    player({ id: "bench-own-3", position: "WR" }),
+    player({ id: "bench-own-4", position: "WR" }),
+    player({ id: "bench-own-5", position: "TE" }),
+    player({ id: "bench-own-6", position: "QB" }),
+  ];
+
+  it("excludeQB removes QB from both bestValue and bestAtNeed, even when it's the objectively top pick", () => {
+    const topQb = player({ id: "qb-1", name: "Top QB", position: "QB", valueScore: 10 });
+    const goodRb = player({ id: "rb-1", name: "Good RB", position: "RB", valueScore: 5 });
+    const players = [topQb, goodRb]; // QB ranked #1 overall AND a genuine open need (empty roster)
+
+    const withoutPreferences = getRecommendations(players, [], [], config);
+    expect(withoutPreferences.bestValue?.id).toBe("qb-1");
+    expect(withoutPreferences.bestAtNeed?.id).toBe("qb-1");
+
+    const withExclusion = getRecommendations(players, [], [], config, undefined, {
+      ...DEFAULT_RECOMMENDATION_SETTINGS,
+      excludeQB: true,
+    });
+    expect(withExclusion.bestValue?.id).toBe("rb-1");
+    expect(withExclusion.bestAtNeed?.id).toBe("rb-1");
+  });
+
+  it("excludeDST removes DST from both bestValue and bestAtNeed, even once eligible (no slack left)", () => {
+    const topDst = player({ id: "dst-1", name: "Top DST", position: "DST", valueScore: 5 });
+    const k = player({ id: "k-1", position: "K", valueScore: 1 });
+    const allPlayers = [topDst, k, ...rosterFullExceptDstK];
+    const draftedIds = rosterFullExceptDstK.map((p) => p.id);
+    // Once ANY preferences are given, K's own eligibility switches from
+    // noSlackLeft to round-only (see the kickerMinRound tests below) -- a
+    // turnContext at/past the default kickerMinRound (10) is what keeps K
+    // eligible here too, isolating excludeDST as the only variable between
+    // the two calls below rather than accidentally also gating K on a
+    // missing round.
+    const turnContext = { picks: [], currentPick: 109, yourTeamSlot: 1 }; // round 10
+
+    const withoutPreferences = getRecommendations(allPlayers, draftedIds, draftedIds, config);
+    expect(withoutPreferences.bestAtNeed?.id).toBe("dst-1"); // eligible -- no slack left, DST before K
+
+    const withExclusion = getRecommendations(
+      allPlayers,
+      draftedIds,
+      draftedIds,
+      config,
+      turnContext,
+      { ...DEFAULT_RECOMMENDATION_SETTINGS, excludeDST: true },
+    );
+    expect(withExclusion.bestAtNeed?.id).toBe("k-1"); // DST excluded -- falls through to the other open low-priority need
+    expect(withExclusion.bestValue?.id).not.toBe("dst-1");
+  });
+
+  it("kickerMinRound gates K purely on round number, ignoring bench state -- doesn't stack with noSlackLeft", () => {
+    // Deliberately NOT rosterFullExceptDstK -- bench has real room left
+    // (only named/FLEX slots filled), so noSlackLeft is false. If the round
+    // gate stacked with it, K would never be eligible here regardless of round.
+    const yourRosterIds = [
+      player({ id: "qb-own", position: "QB" }),
+      player({ id: "rb-own-1", position: "RB" }),
+      player({ id: "rb-own-2", position: "RB" }),
+      player({ id: "wr-own-1", position: "WR" }),
+      player({ id: "wr-own-2", position: "WR" }),
+      player({ id: "te-own", position: "TE" }),
+      player({ id: "flex-own", position: "RB" }),
+      player({ id: "dst-own", position: "DST" }), // DST slot filled -- isolate K specifically
+    ];
+    const k = player({ id: "k-1", position: "K" });
+    const allPlayers = [k, ...yourRosterIds];
+    const draftedIds = yourRosterIds.map((p) => p.id);
+    const preferences = { ...DEFAULT_RECOMMENDATION_SETTINGS, kickerMinRound: 10 };
+
+    // teamCount 12 (config) -- round 10 starts at pick 109.
+    const beforeThreshold = getRecommendations(
+      allPlayers,
+      draftedIds,
+      draftedIds,
+      config,
+      { picks: [], currentPick: 108, yourTeamSlot: 1 }, // round 9
+      preferences,
+    );
+    expect(beforeThreshold.bestAtNeed).toBeNull();
+
+    const atThreshold = getRecommendations(
+      allPlayers,
+      draftedIds,
+      draftedIds,
+      config,
+      { picks: [], currentPick: 109, yourTeamSlot: 1 }, // round 10
+      preferences,
+    );
+    expect(atThreshold.bestAtNeed?.id).toBe("k-1");
+  });
+
+  it("preferences given but no turnContext (e.g. Mock Draft's setup screen) leaves K ineligible rather than throwing", () => {
+    const yourRosterIds = [
+      player({ id: "qb-own", position: "QB" }),
+      player({ id: "rb-own-1", position: "RB" }),
+      player({ id: "rb-own-2", position: "RB" }),
+      player({ id: "wr-own-1", position: "WR" }),
+      player({ id: "wr-own-2", position: "WR" }),
+      player({ id: "te-own", position: "TE" }),
+      player({ id: "flex-own", position: "RB" }),
+      player({ id: "dst-own", position: "DST" }),
+    ];
+    const k = player({ id: "k-1", position: "K" });
+    const allPlayers = [k, ...yourRosterIds];
+    const draftedIds = yourRosterIds.map((p) => p.id);
+
+    const result = getRecommendations(
+      allPlayers,
+      draftedIds,
+      draftedIds,
+      config,
+      undefined,
+      { ...DEFAULT_RECOMMENDATION_SETTINGS, kickerMinRound: 10 },
+    );
+    expect(result.bestAtNeed).toBeNull();
+  });
+
+  it("bots (no preferences argument at all) are completely unaffected -- keep the original noSlackLeft-only K/DST behavior", () => {
+    // Same shape as this file's own "falls back to DST/K at-need once ...
+    // full" test above: bench genuinely full, so noSlackLeft is true and K
+    // is eligible under the OLD rule -- even though config's own
+    // recommendationSettings.kickerMinRound is still 10 (unmet at pick 1,
+    // round 1) and excludeDST -- a bot call simply never looks at either,
+    // since it never passes `preferences`.
+    const topDst = player({ id: "dst-1", position: "DST" });
+    const allPlayers = [topDst, ...rosterFullExceptDstK];
+    const draftedIds = rosterFullExceptDstK.map((p) => p.id);
+    const configWithStrictPreferences: DraftConfig = {
+      ...config,
+      recommendationSettings: { excludeQB: true, excludeDST: true, kickerMinRound: 10 },
+    };
+
+    // No 6th argument -- exactly how simulator.ts's bots call this.
+    const result = getRecommendations(allPlayers, draftedIds, draftedIds, configWithStrictPreferences);
+
+    expect(result.bestAtNeed?.id).toBe("dst-1");
   });
 });
 

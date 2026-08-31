@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
-import type { DraftConfig, RosterSlots } from "@/lib/types";
-import { DEFAULT_ROSTER_SLOTS } from "@/lib/types";
+import type { DraftConfig, RecommendationSettings, RosterSlots } from "@/lib/types";
+import { DEFAULT_RECOMMENDATION_SETTINGS, DEFAULT_ROSTER_SLOTS } from "@/lib/types";
 import { totalRosterSize } from "@/lib/mockDraftState";
 
 /**
@@ -19,9 +19,14 @@ export const DEFAULT_DRAFT_CONFIG: DraftConfig = {
   // pre-`rounds` behavior (draft ended once rosters were full) until a user
   // deliberately sets their own round count.
   rounds: totalRosterSize(DEFAULT_ROSTER_SLOTS),
+  recommendationSettings: DEFAULT_RECOMMENDATION_SETTINGS,
 };
 
 function isRosterSlots(value: unknown): value is Partial<RosterSlots> {
+  return typeof value === "object" && value !== null;
+}
+
+function isRecommendationSettings(value: unknown): value is Partial<RecommendationSettings> {
   return typeof value === "object" && value !== null;
 }
 
@@ -39,12 +44,16 @@ export function getDraftConfig(): DraftConfig {
     const rosterSlots = isRosterSlots(parsed.rosterSlots)
       ? { ...DEFAULT_ROSTER_SLOTS, ...parsed.rosterSlots }
       : DEFAULT_ROSTER_SLOTS;
+    const recommendationSettings = isRecommendationSettings(parsed.recommendationSettings)
+      ? { ...DEFAULT_RECOMMENDATION_SETTINGS, ...parsed.recommendationSettings }
+      : DEFAULT_RECOMMENDATION_SETTINGS;
     return {
       teamCount: parsed.teamCount ?? DEFAULT_DRAFT_CONFIG.teamCount,
       pickSlot: parsed.pickSlot ?? DEFAULT_DRAFT_CONFIG.pickSlot,
       scoringType: parsed.scoringType ?? DEFAULT_DRAFT_CONFIG.scoringType,
       rosterSlots,
       rounds: parsed.rounds ?? DEFAULT_DRAFT_CONFIG.rounds,
+      recommendationSettings,
     };
   } catch {
     return DEFAULT_DRAFT_CONFIG;

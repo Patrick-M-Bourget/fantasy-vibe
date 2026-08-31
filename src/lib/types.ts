@@ -50,7 +50,40 @@ export interface DraftConfig {
    * -- see `isDraftComplete` (draftState.ts).
    */
   rounds: number;
+  /**
+   * Personal recommendation preferences -- shape which players surface as
+   * "Best value"/"Best at need" on YOUR "Recommended" panel only (Live
+   * Draft, Mock Draft's your-turn view). Deliberately does NOT affect bot
+   * opponents in Mock Draft: bots represent other real drafters, who don't
+   * share your personal preferences, and `getRecommendations`
+   * (RecommendationPanel.tsx) only applies this when a caller explicitly
+   * passes it -- `simulator.ts`'s bot call site never does.
+   */
+  recommendationSettings: RecommendationSettings;
 }
+
+/** See `DraftConfig.recommendationSettings`' doc comment. */
+export interface RecommendationSettings {
+  /** Never surface a QB as "Best value" or "Best at need." */
+  excludeQB: boolean;
+  /** Never surface a DST as "Best value" or "Best at need." */
+  excludeDST: boolean;
+  /**
+   * A kicker only becomes eligible for "Best at need" once the current
+   * round is >= this -- a round-only gate, not stacked with the existing
+   * "roster has no slack left" rule DST still uses (RecommendationPanel.tsx,
+   * `noSlackLeft`). Doesn't affect "Best value" (position-blind by design;
+   * a kicker essentially never has the single highest valueScore anyway,
+   * since DST/K are ADP-ranked, not VORP-ranked -- see rankings.ts).
+   */
+  kickerMinRound: number;
+}
+
+export const DEFAULT_RECOMMENDATION_SETTINGS: RecommendationSettings = {
+  excludeQB: false,
+  excludeDST: false,
+  kickerMinRound: 10,
+};
 
 /**
  * Per-season aggregate stats, already reduced from nflverse's weekly rows to

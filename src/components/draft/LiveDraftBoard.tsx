@@ -146,11 +146,14 @@ export function LiveDraftBoard({
   // means something relative to when *you* pick again.
   const recommendations = useMemo(
     () =>
-      getRecommendations(rankedPlayers, draftedIds, yourRoster, config, {
-        picks: state.picks,
-        currentPick: state.currentPick,
-        yourTeamSlot,
-      }),
+      getRecommendations(
+        rankedPlayers,
+        draftedIds,
+        yourRoster,
+        config,
+        { picks: state.picks, currentPick: state.currentPick, yourTeamSlot },
+        config.recommendationSettings,
+      ),
     [rankedPlayers, draftedIds, yourRoster, config, state.picks, state.currentPick, yourTeamSlot],
   );
 

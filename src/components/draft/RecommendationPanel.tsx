@@ -3,8 +3,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { bucketRoster, noSlackLeft } from "@/components/draft/RosterPanel";
-import { pickNumberToTeamSlot } from "@/lib/draftState";
-import type { DraftConfig, DraftPick, Player, Position } from "@/lib/types";
+import { pickNumberToRound, pickNumberToTeamSlot } from "@/lib/draftState";
+import type { DraftConfig, DraftPick, Player, Position, RecommendationSettings } from "@/lib/types";
 import { FLEX_ELIGIBLE_POSITIONS } from "@/lib/types";
 
 /**
@@ -16,12 +16,15 @@ import { FLEX_ELIGIBLE_POSITIONS } from "@/lib/types";
  * a defense in round 2 -- see rankings.ts's STATS_ELIGIBLE_POSITIONS comment
  * and IMPLEMENTATION_PLAN.md). So `bestAtNeed` treats DST/K as a strictly
  * lower tier of need than any skill position, only recommended once every
- * skill-position starting slot is filled AND there's genuinely no slack
- * left in the draft (see `noSlackLeft`, RosterPanel.tsx) -- not just once
- * starting slots are full. Without that second check, DST/K could get
- * recommended many rounds before the real "final picks" rule, while bench
+ * skill-position starting slot is filled AND each is individually eligible
+ * (DST: no slack left anywhere in the draft, `noSlackLeft`/RosterPanel.tsx;
+ * K: that same rule, or a personal round-number preference that replaces it
+ * -- see `getRecommendations`' own doc comment for the full per-position
+ * breakdown) -- not just once starting slots are full. Without the
+ * bench-capacity check DST originated from, DST/K could get recommended
+ * many rounds before the real "final picks" rule, while bench
  * (handcuffs/upside stashes) still had open room -- the actual bug a real
- * draft surfaced this session.
+ * draft surfaced in an earlier session.
  */
 const LOW_PRIORITY_POSITIONS: readonly Position[] = ["DST", "K"];
 
@@ -292,12 +295,13 @@ export interface Recommendations {
  * so "best" is just "first in list order" once undrafted/needed filters
  * apply.
  *
- * - `bestValue`: the single highest-`valueScore` player nobody has drafted.
+ * - `bestValue`: the single highest-`valueScore` player nobody has drafted
+ *   (and not `preferences`-excluded -- see below).
  * - `bestAtNeed`: for a skill-position need, the highest-`valueScore`
  *   undrafted player at a position where `yourRosterIds`' roster still has
  *   an open starting slot (not counting bench) -- cliff-aware, see
- *   `bestAtSkillNeed`. DST/K take priority only once there's no slack left
- *   in the draft too (see LOW_PRIORITY_POSITIONS/`noSlackLeft`) and, once
+ *   `bestAtSkillNeed`. DST/K take priority only once eligible (see
+ *   LOW_PRIORITY_POSITIONS/`noSlackLeft` and `preferences` below) and, once
  *   eligible, are chosen by real per-game production within whichever
  *   position ADP ranks first -- not by `valueScore` -- see
  *   `bestAtLowPriorityNeed`'s doc comment for why.
@@ -306,6 +310,26 @@ export interface Recommendations {
  *   given, since it needs to know when your next turn actually comes around.
  * - `positionalRun`: draft-dynamics context independent of either
  *   recommended player, also `turnContext`-only.
+ *
+ * `preferences` (optional) is what makes this function's output personal to
+ * ONE drafter rather than an objective valuation -- omitted entirely by
+ * `simulator.ts`'s bot call site (bots represent other real drafters, who
+ * don't share your personal preferences; see `DraftConfig.
+ * recommendationSettings`'s doc comment), passed by both of your own
+ * "Recommended" panels (Live Draft, Mock Draft's your-turn view):
+ * - `excludeQB`/`excludeDST`: the excluded position never appears as
+ *   `bestValue` OR `bestAtNeed` -- enforced once, by filtering `available`
+ *   itself, so every downstream computation (cliff checks included)
+ *   naturally never considers it, rather than re-checking the exclusion in
+ *   several separate places.
+ * - `kickerMinRound`: replaces (does not stack with) `noSlackLeft` as K's
+ *   own eligibility gate for `bestAtNeed` -- a kicker becomes eligible once
+ *   the current round is >= this, full stop, regardless of bench state.
+ *   DST keeps the unchanged `noSlackLeft` gate. Needs `turnContext` to know
+ *   the current round; with `preferences` given but no `turnContext` (e.g.
+ *   Mock Draft's setup screen, before a run exists), K simply isn't
+ *   eligible yet -- there's no board to recommend it on at that point
+ *   anyway.
  */
 export function getRecommendations(
   players: Player[],
@@ -313,9 +337,14 @@ export function getRecommendations(
   yourRosterIds: string[],
   config: DraftConfig,
   turnContext?: TurnContext,
+  preferences?: RecommendationSettings,
 ): Recommendations {
   const draftedSet = draftedIds instanceof Set ? draftedIds : new Set(draftedIds);
-  const available = players.filter((p) => !draftedSet.has(p.id));
+  const excludedPositions = new Set<Position>();
+  if (preferences?.excludeQB) excludedPositions.add("QB");
+  if (preferences?.excludeDST) excludedPositions.add("DST");
+
+  const available = players.filter((p) => !draftedSet.has(p.id) && !excludedPositions.has(p.position));
   const bestValue = available[0] ?? null;
 
   const needed = neededPositions(yourRosterIds, players, config.rosterSlots);
@@ -325,10 +354,28 @@ export function getRecommendations(
   const lowPriorityNeeded = new Set(
     [...needed].filter((position) => LOW_PRIORITY_POSITIONS.includes(position)),
   );
+
   const draftOutOfSlack = noSlackLeft(yourRosterIds, players, config.rosterSlots, config.rounds);
+  const currentRound = turnContext
+    ? pickNumberToRound(turnContext.currentPick, config.teamCount)
+    : null;
+  // DST's eligibility is always the existing bench-capacity rule. K's is
+  // that SAME rule when no preferences were given (bots, unaffected) but a
+  // pure round-only gate once a human's preferences ARE given -- see this
+  // function's doc comment.
+  const dstEligible = draftOutOfSlack;
+  const kickerEligible = preferences
+    ? currentRound !== null && currentRound >= preferences.kickerMinRound
+    : draftOutOfSlack;
+  const eligibleLowPriorityPositions = new Set(
+    [...lowPriorityNeeded].filter((position) => (position === "K" ? kickerEligible : dstEligible)),
+  );
+
   const bestAtNeed =
     bestAtSkillNeed(available, skillNeeded) ??
-    (draftOutOfSlack ? bestAtLowPriorityNeed(available, lowPriorityNeeded) : null) ??
+    (eligibleLowPriorityPositions.size > 0
+      ? bestAtLowPriorityNeed(available, eligibleLowPriorityPositions)
+      : null) ??
     null;
 
   const nextPickNumber = turnContext

@@ -22,7 +22,13 @@ import { PickLog } from "@/components/draft/PickLog";
 import { RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { DEFAULT_ROSTER_SLOTS, type DraftConfig, type DraftPick, type Player } from "@/lib/types";
+import {
+  DEFAULT_RECOMMENDATION_SETTINGS,
+  DEFAULT_ROSTER_SLOTS,
+  type DraftConfig,
+  type DraftPick,
+  type Player,
+} from "@/lib/types";
 
 const GALLERY_CONFIG: DraftConfig = {
   teamCount: 12,
@@ -30,6 +36,7 @@ const GALLERY_CONFIG: DraftConfig = {
   scoringType: "ppr",
   rosterSlots: DEFAULT_ROSTER_SLOTS,
   rounds: 15,
+  recommendationSettings: DEFAULT_RECOMMENDATION_SETTINGS,
 };
 
 const GALLERY_PLAYERS: Player[] = [

@@ -13,6 +13,7 @@ import {
   undoLastPick,
   useLiveDraftState,
 } from "@/lib/draftState";
+import { DEFAULT_RECOMMENDATION_SETTINGS } from "@/lib/types";
 import type { DraftConfig } from "@/lib/types";
 
 function config(pickSlot: number, rounds = 15): DraftConfig {
@@ -22,6 +23,7 @@ function config(pickSlot: number, rounds = 15): DraftConfig {
     scoringType: "ppr",
     rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
     rounds,
+    recommendationSettings: DEFAULT_RECOMMENDATION_SETTINGS,
   };
 }
 

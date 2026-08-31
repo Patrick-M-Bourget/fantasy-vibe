@@ -305,6 +305,7 @@ export function MockDraftSimulator({
         state
           ? { picks: state.picks, currentPick: state.currentPick, yourTeamSlot: state.pickSlot }
           : undefined,
+        config.recommendationSettings,
       ),
     [rankedPlayers, draftedIds, yourRoster, config, state],
   );

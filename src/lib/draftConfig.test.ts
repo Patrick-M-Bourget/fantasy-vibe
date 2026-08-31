@@ -7,7 +7,7 @@ import {
   setDraftConfig,
   useDraftConfig,
 } from "@/lib/draftConfig";
-import { DEFAULT_ROSTER_SLOTS } from "@/lib/types";
+import { DEFAULT_RECOMMENDATION_SETTINGS, DEFAULT_ROSTER_SLOTS } from "@/lib/types";
 import type { DraftConfig } from "@/lib/types";
 
 const DRAFT_CONFIG_KEY = "draftConfig";
@@ -57,6 +57,19 @@ describe("getDraftConfig -- defaults and malformed-data recovery", () => {
     expect(getDraftConfig().rounds).toBe(DEFAULT_DRAFT_CONFIG.rounds);
   });
 
+  it("merges partial recommendationSettings with the defaults, not discarding the whole thing", () => {
+    localStorage.setItem(DRAFT_CONFIG_KEY, JSON.stringify({ recommendationSettings: { excludeQB: true } }));
+    expect(getDraftConfig().recommendationSettings).toEqual({
+      ...DEFAULT_RECOMMENDATION_SETTINGS,
+      excludeQB: true,
+    });
+  });
+
+  it("falls back to the full default recommendationSettings when missing entirely", () => {
+    localStorage.setItem(DRAFT_CONFIG_KEY, JSON.stringify({ teamCount: 10 }));
+    expect(getDraftConfig().recommendationSettings).toEqual(DEFAULT_RECOMMENDATION_SETTINGS);
+  });
+
   it("preserves a fully custom config exactly, including a rounds value independent of rosterSlots' own total", () => {
     const custom: DraftConfig = {
       teamCount: 10,
@@ -64,6 +77,7 @@ describe("getDraftConfig -- defaults and malformed-data recovery", () => {
       scoringType: "half-ppr",
       rosterSlots: { QB: 2, RB: 2, WR: 3, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 5 }, // sums to 15
       rounds: 20, // deliberately not 15 -- rounds is its own number, not derived
+      recommendationSettings: { excludeQB: true, excludeDST: false, kickerMinRound: 12 },
     };
     setDraftConfig(custom);
     expect(getDraftConfig()).toEqual(custom);
