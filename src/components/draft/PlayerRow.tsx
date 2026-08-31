@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import type { Player } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** The subset of columns a user can sort by -- STATUS and NOTES have no natural order, so both are excluded. */
+/** The subset of columns a user can sort by -- STATUS and NOTES (folded into the PLAYER cell, not its own track) have no natural order, so both are excluded. */
 export type SortColumn = "POS" | "PLAYER" | "PPG" | "PROJ" | "ADP" | "TEAM" | "BYE";
 export type SortDirection = "asc" | "desc";
 
@@ -38,9 +38,9 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * whether a cell's content has its own explicit width (the Badge does, via
  * `w-fit`) or not.
  *
- * `hidden md:grid`: nine fixed-width columns plus gaps run well past a
+ * `hidden md:grid`: eight fixed-width columns plus gaps run well past a
  * phone's viewport width, forcing the whole row into horizontal scroll --
- * there's no fluid reflow that keeps eight numeric/text columns legible at
+ * there's no fluid reflow that keeps seven numeric/text columns legible at
  * 375px. Below `md` (768px, this app's one existing breakpoint -- see
  * `use-mobile.ts`), this template -- and everything using it, including
  * `PlayerRowHeader` -- disappears entirely in favor of PlayerRow's own
@@ -50,21 +50,17 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * wider than a per-game average ("22.9"), same reasoning as BYE's own
  * 3.5rem for "Bye 14".
  *
- * NOTES (right after PLAYER, 8rem) is the one exception to "every track
- * holds a fixed, ranking-derived value" -- freeform user text, truncated
- * when idle and swapped for an inline `Input` while editing (`NotesCell`
- * below). 8rem fits a short tag ("watch role", "buy the dip") without
- * making the row noticeably wider; longer notes truncate, same `truncate`
- * pattern already used for the player name and badge cells. Placed right
- * next to the name (not trailing after STATUS) since it's the other
- * player-identity-adjacent field a user actually types into, not a
- * ranking stat -- both `PlayerRowHeader` and `PlayerRow` split their
- * `SORTABLE_COLUMNS` rendering into "POS/PLAYER" then NOTES then the rest
- * to put it there without changing NOTES' (non-)participation in sorting
- * or the mobile sort `Select`'s column order.
+ * NOTES has no track of its own -- it's rendered INSIDE the PLAYER cell's
+ * own flex row, immediately after the name/badges (see `PlayerRow`'s
+ * render below). A separate fixed-width column (tried first) put NOTES a
+ * whole track-width away from the actual rendered name text, since PLAYER
+ * is `minmax(0,1fr)` and stretches to fill all leftover space regardless
+ * of how short the name is -- "next to the name" only holds if NOTES
+ * shares the name's own cell rather than sitting in a fixed position after
+ * PLAYER's track ends.
  */
 const ROW_GRID_COLUMNS =
-  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_8rem_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
+  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -161,30 +157,38 @@ export function PlayerRowHeader({
         "border-b border-l-2 border-l-transparent bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
       )}
     >
-      {/* POS/PLAYER always lead (see ROW_GRID_COLUMNS' doc comment) -- NOTES'
-          grid position sits between them and the rest, independent of
-          NOTES' own exclusion from SORTABLE_COLUMNS/sorting. */}
-      {SORTABLE_COLUMNS.slice(0, 2).map(({ key, label }) => (
+      <SortableColumnHeader
+        column="POS"
+        label="POS"
+        sortColumn={sortColumn}
+        sortDirection={sortDirection}
+        onSort={onSort}
+      />
+      {/* NOTES has no track of its own (see ROW_GRID_COLUMNS' doc comment)
+          -- its label rides along in the PLAYER header cell, same as its
+          value rides along in every row's PLAYER cell. */}
+      <span className="flex items-center row-inline-gap">
         <SortableColumnHeader
-          key={key}
-          column={key}
-          label={label}
+          column="PLAYER"
+          label="PLAYER"
           sortColumn={sortColumn}
           sortDirection={sortDirection}
           onSort={onSort}
         />
-      ))}
-      <span>NOTES</span>
-      {SORTABLE_COLUMNS.slice(2).map(({ key, label }) => (
-        <SortableColumnHeader
-          key={key}
-          column={key}
-          label={label}
-          sortColumn={sortColumn}
-          sortDirection={sortDirection}
-          onSort={onSort}
-        />
-      ))}
+        <span className="text-muted-foreground/70">NOTES</span>
+      </span>
+      {SORTABLE_COLUMNS.filter(({ key }) => key !== "POS" && key !== "PLAYER").map(
+        ({ key, label }) => (
+          <SortableColumnHeader
+            key={key}
+            column={key}
+            label={label}
+            sortColumn={sortColumn}
+            sortDirection={sortDirection}
+            onSort={onSort}
+          />
+        ),
+      )}
       <span>STATUS</span>
     </div>
   );
@@ -288,14 +292,12 @@ function NotesCell({
         setEditing(true);
       }}
       className={cn(
-        // w-full + min-w-0 are both required, not decorative -- see the
-        // matching comment on PLAYER's cell above for the full mechanism
-        // (ROW_GRID_COLUMNS' justify-items-start means a grid item sizes to
-        // its own content unless explicitly stretched; without w-full this
-        // button isn't actually clamped to its 8rem track at all, so a
-        // long note "fits" only because there's nothing to its right to
-        // visibly collide with -- it's still silently wider than NOTES'
-        // header, just not obviously so).
+        // Base width is w-full so this still fills whatever `className`
+        // doesn't override -- the mobile line passes `w-full` (fill the
+        // stacked card), the desktop cell passes `w-28 shrink-0` (a fixed
+        // budget inside PLAYER's own flex row, see that render site).
+        // min-w-0 is required regardless of which wins: without it a long
+        // note ignores its box and overflows instead of truncating.
         "w-full min-w-0 truncate text-left text-muted-foreground transition-colors hover:text-foreground",
         !note && "italic",
         className,
@@ -375,12 +377,12 @@ export function PlayerRow({
          * `justify-items-start` (deliberate, for the badge/STATUS cells)
          * means a grid item defaults to sizing itself to its own CONTENT
          * rather than stretching to fill its track. Without an explicit
-         * width, this cell (name + an optional badge) never gets clamped
-         * to the 1fr PLAYER track at all, so `min-w-0`/`truncate` inside it
-         * have nothing to shrink against and it overflows into ADP/TEAM's
-         * columns instead of truncating -- only visible on a long name
-         * sharing this cell with a badge, at a narrow enough PLAYER track
-         * (surfaced by NOTES' new 8rem column eating into that width).
+         * width, this cell (name + optional badges + NOTES, all sharing
+         * one flex row) never gets clamped to the 1fr PLAYER track at all,
+         * so `min-w-0`/`truncate` inside it have nothing to shrink against
+         * and it overflows into ADP/TEAM's columns instead of truncating --
+         * only visible on a long name sharing this cell with a badge, at a
+         * narrow enough PLAYER track (Live/Mock Draft's two-column layout).
          * `width: 100%` here is relative to the grid AREA (the track), not
          * affected by justify-items, so it forces the real boundary this
          * cell was missing.
@@ -401,8 +403,22 @@ export function PlayerRow({
               Roster full
             </Badge>
           )}
+          {/*
+           * Rendered here, inside PLAYER's own flex row, not as its own
+           * grid track -- keeps NOTES visually anchored right next to the
+           * name regardless of how short the name/badges are (see
+           * ROW_GRID_COLUMNS' doc comment for why a separate track didn't
+           * achieve that). `shrink-0 w-28` gives it a modest, predictable
+           * budget rather than letting it fight the name for space the way
+           * an unconstrained flex child would.
+           */}
+          <NotesCell
+            playerId={player.id}
+            note={note}
+            onNoteChange={onNoteChange}
+            className="w-28 shrink-0"
+          />
         </span>
-        <NotesCell playerId={player.id} note={note} onNoteChange={onNoteChange} />
         <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
         <span className="text-muted-foreground">{formatDecimal(player.projectedPoints)}</span>
         <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>

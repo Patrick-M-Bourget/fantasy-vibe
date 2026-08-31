@@ -52,7 +52,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - Tier-grouped sections (not a flat table) — the tier boundary itself is the layout signal, not a cell value
 - Position pills filter which players appear; tier grouping stays intact within the filtered set
 - Recomputes on scoring-type change
-- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card. (Phase 3.9 added an 8th column, PROJ, between PPG and ADP -- display-only, doesn't feed `valueScore`/tier the way ADP/PPG do. Phase 3.10 added a 9th, NOTES, right after PLAYER -- see its own phase entry.)
+- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card. (Phase 3.9 added an 8th column, PROJ, between PPG and ADP -- display-only, doesn't feed `valueScore`/tier the way ADP/PPG do. Phase 3.10 added NOTES, folded into the PLAYER cell itself (no track of its own) -- see its own phase entry.)
 - **Name search + position filter, both in `PlayerBoard`** (shared by all three modes, not re-implemented per mode): a case-insensitive substring match against `player.name`, combined with the position tabs via AND (`filterPlayers`, unit-tested in `PlayerBoard.test.ts`). The search input, position tabs, and `PlayerRowHeader` all stick together as one block (`sticky top-0` on their shared wrapper, not on each independently — two independently-sticky siblings at the same offset would overlap instead of stacking) so the board stays filterable/scannable no matter how far down a long tier list you've scrolled
 
 **FR1.5 — Data freshness controls** (Config screen)
@@ -209,8 +209,9 @@ here forks per-mode logic.
   alone stays single-column since there's no board to scroll past.
 - **Mobile/tablet layout (`PlayerRow`/`PlayerBoard`):** confirmed with the user this
   tool is sometimes used on a phone or tablet at an in-person draft, not just a
-  laptop. `PlayerRow`'s fixed-column grid (`ROW_GRID_COLUMNS`, 9 columns as of Phase
-  3.10's NOTES column) has no fluid reflow that stays legible under ~768px, so it --
+  laptop. `PlayerRow`'s fixed-column grid (`ROW_GRID_COLUMNS`, 8 columns -- NOTES,
+  added in Phase 3.10, rides inside the PLAYER cell rather than its own track) has
+  no fluid reflow that stays legible under ~768px, so it --
   and `PlayerRowHeader`, which shares the same template -- now only renders at `md:`
   and up (this app's one existing breakpoint, from `use-mobile.ts`'s sidebar-collapse
   logic). Below `md`, `PlayerRow` renders a stacked card instead: position/name/
@@ -415,30 +416,45 @@ list) -- not RosterPanel, PickLog, or the draft-complete summary grids.
   autofocused `Input` seeded with the current value; Enter or blur commits,
   Escape reverts. Every interaction stops propagation, since `PlayerRow`'s
   own wrapping `div` is itself a click/Enter/Space "mark as drafted" target
-  in Live Draft/Mock Draft. NOTES added as a 9th grid column (`ROW_GRID_COLUMNS`,
-  8rem, right after PLAYER -- moved there from trailing-last per user
-  follow-up request, since it's the other field a user actually types
-  into, not a ranking stat) and as its own full-width line in the
-  `md:hidden` mobile stacked card (editable there too, per the
-  "everywhere" decision).
+  in Live Draft/Mock Draft. First shipped as its own 9th grid column
+  (8rem, trailing after STATUS), then moved per user follow-up requests --
+  see below -- to riding inside the PLAYER cell's own flex row (`w-28
+  shrink-0`), immediately after the name/badges, with no separate track at
+  all. Mirrored in the `md:hidden` mobile stacked card as its own
+  full-width final line (editable there too, per the "everywhere"
+  decision) -- mobile's layout wasn't touched by the follow-up requests,
+  which were about the desktop grid's column order specifically.
 - **Real bug found and fixed while adding the column, not caused by
   `NotesCell` itself:** `ROW_GRID_COLUMNS`' `justify-items-start` means a
   grid item defaults to sizing itself to its own CONTENT rather than
   stretching to fill its track. The PLAYER cell (name + an optional
   "Best value & need"-style badge) was never actually clamped to its 1fr
   track's real width -- harmless while that track had enough room, but
-  NOTES' new 8rem column (on top of Phase 3.9's PROJ) finally narrowed it
-  enough, in Live Draft/Mock Draft's two-column layout, to expose it: long
-  names + a badge overflowed into the next columns instead of truncating.
-  Fixed with an explicit `w-full` on the PLAYER cell (and, for the same
-  reason, on `NotesCell`'s own idle-state button) -- `width: 100%` on a
-  grid item resolves against the grid area regardless of `justify-items`,
-  giving `min-w-0`/`truncate` a real boundary to shrink against. Known
-  residual edge case, not further chased: a very long name sharing a row
-  with the longest badge label ("Best value & need") can still lose the
-  name entirely in Live/Mock Draft's narrower two-column layout -- the
-  badge (`shrink-0`) wins the remaining space, same trade-off this file
-  already made for STATUS's badge.
+  NOTES' original 8rem column (on top of Phase 3.9's PROJ) finally
+  narrowed it enough, in Live Draft/Mock Draft's two-column layout, to
+  expose it: long names + a badge overflowed into the next columns instead
+  of truncating. Fixed with an explicit `w-full` on the PLAYER cell (and,
+  for the same reason, on `NotesCell`'s own idle-state button) -- `width:
+  100%` on a grid item resolves against the grid area regardless of
+  `justify-items`, giving `min-w-0`/`truncate` a real boundary to shrink
+  against. Known residual edge case, not further chased: a very long name
+  sharing a row with the longest badge label ("Best value & need") can
+  still lose the name entirely in Live/Mock Draft's narrower two-column
+  layout -- the badge (`shrink-0`) wins the remaining space, same
+  trade-off this file already made for STATUS's badge.
+- **Follow-up (same session, two user requests):** "move NOTES next to the
+  name" (2nd column, still its own track) landed first, but even
+  positioned right after PLAYER, a separate fixed track still put NOTES a
+  whole `minmax(0,1fr)` track-width away from the actual rendered name
+  text for any name shorter than the track -- PLAYER stretches to fill all
+  leftover space regardless of how short the name is, so "next to" wasn't
+  literally true. The second request ("align notes right next to the
+  name") landed the real fix: NOTES has no track of its own at all now --
+  it's rendered inside PLAYER's own flex row, so it always sits
+  immediately after whatever that row's actual name/badge content is,
+  independent of track width. `PlayerRowHeader` mirrors this: PLAYER's
+  header cell is now a small flex row containing the PLAYER sort button
+  plus a muted "NOTES" label, not two separate grid items.
 - **Threading:** `notes`/`onNoteChange` added as required props on
   `PlayerBoardRows` and the combined `PlayerBoard` (unlike `onSelect`/
   `recommendations`, which are Live/Mock-only and stay optional) --
