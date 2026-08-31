@@ -166,8 +166,12 @@ export function PlayerRowHeader({
       />
       {/* NOTES has no track of its own (see ROW_GRID_COLUMNS' doc comment)
           -- its label rides along in the PLAYER header cell, same as its
-          value rides along in every row's PLAYER cell. */}
-      <span className="flex items-center row-inline-gap">
+          value rides along in every row's PLAYER cell. w-full/min-w-0 here
+          for the exact same reason as the row's own PLAYER cell (see its
+          comment): without them this header cell isn't clamped to the 1fr
+          track at all under `justify-items-start`, and at a narrow enough
+          width it overflows into PPG's column instead of truncating. */}
+      <span className="flex w-full min-w-0 items-center row-inline-gap">
         <SortableColumnHeader
           column="PLAYER"
           label="PLAYER"
@@ -175,7 +179,7 @@ export function PlayerRowHeader({
           sortDirection={sortDirection}
           onSort={onSort}
         />
-        <span className="text-muted-foreground/70">NOTES</span>
+        <span className="min-w-0 truncate text-muted-foreground/70">NOTES</span>
       </span>
       {SORTABLE_COLUMNS.filter(({ key }) => key !== "POS" && key !== "PLAYER").map(
         ({ key, label }) => (
@@ -294,10 +298,10 @@ function NotesCell({
       className={cn(
         // Base width is w-full so this still fills whatever `className`
         // doesn't override -- the mobile line passes `w-full` (fill the
-        // stacked card), the desktop cell passes `w-28 shrink-0` (a fixed
-        // budget inside PLAYER's own flex row, see that render site).
-        // min-w-0 is required regardless of which wins: without it a long
-        // note ignores its box and overflows instead of truncating.
+        // stacked card), the desktop cell passes `flex-1` (claim whatever's
+        // left in PLAYER's flex row, see that render site). min-w-0 is
+        // required regardless of which wins: without it a long note
+        // ignores its box and overflows instead of truncating.
         "w-full min-w-0 truncate text-left text-muted-foreground transition-colors hover:text-foreground",
         !note && "italic",
         className,
@@ -408,15 +412,19 @@ export function PlayerRow({
            * grid track -- keeps NOTES visually anchored right next to the
            * name regardless of how short the name/badges are (see
            * ROW_GRID_COLUMNS' doc comment for why a separate track didn't
-           * achieve that). `shrink-0 w-28` gives it a modest, predictable
-           * budget rather than letting it fight the name for space the way
-           * an unconstrained flex child would.
+           * achieve that). `flex-1` (not a fixed width) lets it claim
+           * whatever's left in this row after the name/badges -- the full
+           * note shows whenever there's room, and it only truncates once
+           * the row is genuinely tight (a long name, a badge, and/or the
+           * window narrowing all eat into the same shared space). `min-w-0`
+           * is what lets it actually shrink that far instead of forcing
+           * `flex-1`'s content to overflow.
            */}
           <NotesCell
             playerId={player.id}
             note={note}
             onNoteChange={onNoteChange}
-            className="w-28 shrink-0"
+            className="flex-1 min-w-0"
           />
         </span>
         <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>

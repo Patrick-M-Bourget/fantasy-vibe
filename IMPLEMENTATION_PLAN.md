@@ -442,19 +442,34 @@ list) -- not RosterPanel, PickLog, or the draft-complete summary grids.
   still lose the name entirely in Live/Mock Draft's narrower two-column
   layout -- the badge (`shrink-0`) wins the remaining space, same
   trade-off this file already made for STATUS's badge.
-- **Follow-up (same session, two user requests):** "move NOTES next to the
-  name" (2nd column, still its own track) landed first, but even
+- **Follow-up (same session, three user requests):** "move NOTES next to
+  the name" (2nd column, still its own track) landed first, but even
   positioned right after PLAYER, a separate fixed track still put NOTES a
   whole `minmax(0,1fr)` track-width away from the actual rendered name
   text for any name shorter than the track -- PLAYER stretches to fill all
   leftover space regardless of how short the name is, so "next to" wasn't
-  literally true. The second request ("align notes right next to the
-  name") landed the real fix: NOTES has no track of its own at all now --
-  it's rendered inside PLAYER's own flex row, so it always sits
-  immediately after whatever that row's actual name/badge content is,
-  independent of track width. `PlayerRowHeader` mirrors this: PLAYER's
-  header cell is now a small flex row containing the PLAYER sort button
-  plus a muted "NOTES" label, not two separate grid items.
+  literally true. "Align notes right next to the name" landed the real
+  fix: NOTES has no track of its own at all now -- it's rendered inside
+  PLAYER's own flex row, so it always sits immediately after whatever that
+  row's actual name/badge content is, independent of track width.
+  `PlayerRowHeader` mirrors this: PLAYER's header cell is now a small flex
+  row containing the PLAYER sort button plus a muted "NOTES" label, not
+  two separate grid items (and needed the same `w-full`/`min-w-0`
+  treatment as the row's own PLAYER cell -- missing it there caused a real
+  header-overflow-into-PPG bug at a narrow enough width, caught by the
+  third request below).
+- **Third follow-up: "display the entire note unless it needs to be
+  truncated for the other columns from resizing the app."** `NotesCell`'s
+  idle-state width switched from a fixed `w-28` (a modest but arbitrary
+  budget, independent of how much room was actually free) to `flex-1
+  min-w-0` -- it now claims whatever's left in PLAYER's flex row after the
+  name/badges, showing the full note whenever there's room and only
+  truncating once the row is genuinely tight. Fixing this surfaced the
+  header-overflow bug mentioned above (testing at a narrow viewport to
+  confirm graceful truncation is what exposed it) -- `PlayerRowHeader`'s
+  PLAYER+NOTES wrapper span was missing `w-full`/`min-w-0`, so under
+  `justify-items-start` it sized to its own (now wider, "PLAYER + NOTES")
+  content instead of clamping to the track, overlapping into PPG's header.
 - **Threading:** `notes`/`onNoteChange` added as required props on
   `PlayerBoardRows` and the combined `PlayerBoard` (unlike `onSelect`/
   `recommendations`, which are Live/Mock-only and stay optional) --
