@@ -759,6 +759,53 @@ confirming rather than assuming:
   row's rate buttons appear twice in a raw DOM query, `:visible` is
   required to count only the one the viewport is actually showing).
 
+## Phase 3.15 — Player-name Google search link — done
+
+User request: clicking a player's name opens a new browser tab to
+`https://www.google.com/search?q=google+fantasy+football+tips+for+[name]`.
+Asked clarifying questions first since Live Draft/Mock Draft's whole row is
+already a click target (marks the player drafted), which the literal
+request's click target -- the name text -- sits inside:
+
+- **Applies everywhere (Cheat Sheet, Live Draft, Mock Draft), same as
+  NOTES/STAR** -- not Cheat-Sheet-only. Clicking the name specifically
+  opens the link and does NOT also mark the player drafted; clicking
+  anywhere else on the row in Live/Mock Draft still marks them drafted,
+  unchanged.
+- **Hover-only affordance** -- no persistent icon added to every row; the
+  name gets a color + underline cue on hover, matching NOTES' ("+ Note",
+  muted until hover) and STAR's existing "plain at rest" pattern.
+
+- **`PlayerRow.tsx`**: new pure `googleFantasyTipsUrl(playerName)` (uses
+  `URLSearchParams` for encoding, not manual string concatenation, so an
+  apostrophe/period in a real name like Ja'Marr Chase or T.J. Hockenson
+  encodes correctly rather than breaking the query) + new `PlayerNameLink`
+  component wrapping a real `<a target="_blank" rel="noopener noreferrer">`
+  (not a JS `onClick`/`window.open` handler, so middle-click/Ctrl-click/
+  right-click "open in new tab" and keyboard activation all work exactly
+  like any other link) in a `Tooltip` (`"Search fantasy football tips for
+  {name}"`, reusing the same `Tooltip`/`TooltipTrigger`/`TooltipContent`
+  primitives `Badge`'s own `tooltip` prop already wraps, not a plain
+  native `title`). Both `onClick` and `onKeyDown` call `stopPropagation()`,
+  same reasoning as `NotesCell`/`StarRating` -- without it, opening the
+  link (by click or by keyboard) would also fire the row's own "mark as
+  drafted" handler underneath it. Replaces the plain name `<span>` in BOTH
+  the desktop grid and the mobile stacked card (one shared component, not
+  duplicated markup in each place).
+- **Verified**: new `PlayerRow.test.ts` (this file's first test file --
+  `googleFantasyTipsUrl`'s URL shape, and a round-trip decode test for
+  names with characters that need percent-encoding). 185/185 tests,
+  `tsc -b` and `eslint` clean (same pre-existing warning category only,
+  now also on this file for its own new exported pure function). Live-
+  verified in the running dev server via two Playwright scripts: the
+  built href's exact literal shape and its `q` param containing the
+  clicked player's own name; clicking the name opens a genuinely separate
+  tab (Cheat Sheet's own tab never navigates); clicking a player's name in
+  Live Draft does NOT advance the pick counter, while clicking elsewhere
+  on that same row still does (the existing draft-click behavior,
+  confirmed unbroken); the link also renders and works on Mock Draft's
+  your-turn board and on the mobile stacked-card layout.
+
 ## Data model (shared across phases)
 
 ```

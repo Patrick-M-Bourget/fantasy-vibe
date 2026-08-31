@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronsUpDown, ChevronUp, Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Player } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +71,62 @@ const ROW_GRID_COLUMNS =
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
   return value !== null ? value.toFixed(1) : "--";
+}
+
+/**
+ * Pure, exported for direct unit testing (PlayerRow.test.ts) rather than a
+ * DOM-render test -- matches this repo's existing "test logic as plain
+ * functions" convention (see PlayerBoard.test.ts, rankings.test.ts).
+ * `URLSearchParams` (not manual string concatenation) handles the actual
+ * encoding -- spaces become `+` (matching the literal URL shape this
+ * feature was requested with), and anything else that needs escaping in a
+ * real name (an apostrophe, a period) is escaped correctly rather than
+ * silently breaking the query.
+ */
+export function googleFantasyTipsUrl(playerName: string): string {
+  const params = new URLSearchParams({ q: `google fantasy football tips for ${playerName}` });
+  return `https://www.google.com/search?${params.toString()}`;
+}
+
+/**
+ * The player's name, as a real `<a target="_blank">` (not a JS-only
+ * `onClick`/`window.open` handler) so browser-native behavior -- middle-
+ * click, Ctrl/Cmd-click, right-click "open in new tab" -- all work exactly
+ * as they would on any other link, and it stays reachable/activatable by
+ * keyboard. Hover-only affordance (color + underline), matching NOTES' and
+ * STAR's existing "plain until hovered" pattern rather than adding a
+ * persistent icon to every row.
+ *
+ * Shared between the desktop grid and mobile stacked card below, rather
+ * than duplicating this markup in both places.
+ *
+ * Both `onClick` and `onKeyDown` call `stopPropagation()` -- same reason as
+ * `NotesCell`/`StarRating`: `PlayerRow`'s own wrapping div is a "mark as
+ * drafted" click/Enter/Space target in Live/Mock Draft, and without this,
+ * opening the link (or activating it via keyboard) would also fire that
+ * handler on the row underneath it.
+ */
+function PlayerNameLink({ name, className }: { name: string; className?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <a
+          href={googleFantasyTipsUrl(name)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          className={cn(
+            "min-w-0 truncate font-body-sm transition-colors hover:text-primary hover:underline",
+            className,
+          )}
+        >
+          {name}
+        </a>
+      </TooltipTrigger>
+      <TooltipContent>Search fantasy football tips for {name}</TooltipContent>
+    </Tooltip>
+  );
 }
 
 /** Matches `highlightLabelFor` (PlayerBoard.tsx) exactly -- the only 3 strings that prop ever produces. */
@@ -241,6 +298,10 @@ export function PlayerRowHeader({
  * STAR is a 1-4 click-to-rate widget (`playerRatings.ts`), same "shared
  * across all three modes" contract as NOTES -- one rating per player, not
  * derived from ranking, never fed back into it. See `StarRating` below.
+ *
+ * PLAYER's name itself is a link -- clicking it opens a Google search for
+ * fantasy football tips on that player in a new tab, same "everywhere, same
+ * behavior" contract as NOTES/STAR. See `PlayerNameLink` below.
  */
 const STAR_COUNT = 4;
 
@@ -460,7 +521,7 @@ export function PlayerRow({
          * cell was missing.
          */}
         <span className="flex w-full min-w-0 items-center row-inline-gap">
-          <span className="min-w-0 truncate font-body-sm">{player.name}</span>
+          <PlayerNameLink name={player.name} />
           {highlightLabel && (
             <Badge
               variant="outline"
@@ -536,7 +597,7 @@ export function PlayerRow({
               className="shrink-0"
             />
             <span className="text-muted-foreground">{player.position}</span>
-            <span className="min-w-0 truncate font-body-sm">{player.name}</span>
+            <PlayerNameLink name={player.name} />
           </span>
           {player.injuryStatus && (
             <Badge
