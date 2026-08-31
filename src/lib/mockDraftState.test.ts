@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearMockDraftState,
   getMockDraftState,
-  isMockDraftComplete,
   setMockDraftState,
   totalRosterSize,
   useMockDraftState,
@@ -17,26 +16,12 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+// isDraftComplete (the actual draft-completion check, shared with Live
+// Draft) is tested in draftState.test.ts -- totalRosterSize is no longer
+// part of that math (see its own doc comment), just a roster-capacity sum.
 describe("totalRosterSize", () => {
   it("sums every slot, named + FLEX + BENCH", () => {
     expect(totalRosterSize(ROSTER_SLOTS)).toBe(1 + 2 + 2 + 1 + 1 + 1 + 1 + 6);
-  });
-});
-
-describe("isMockDraftComplete", () => {
-  it("is false until every team has a full roster", () => {
-    const picks = createEmptyDraftState(1).picks; // []
-    expect(isMockDraftComplete(picks, 12, ROSTER_SLOTS)).toBe(false);
-  });
-
-  it("is true once picks.length reaches teamCount * rosterSize", () => {
-    const rosterSize = totalRosterSize(ROSTER_SLOTS);
-    const teamCount = 12;
-    let state = createEmptyDraftState(1);
-    for (let i = 0; i < teamCount * rosterSize; i++) {
-      state = addPick(state, `player-${i}`, (i % teamCount) + 1);
-    }
-    expect(isMockDraftComplete(state.picks, teamCount, ROSTER_SLOTS)).toBe(true);
   });
 });
 

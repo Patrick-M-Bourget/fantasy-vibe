@@ -19,7 +19,8 @@ export function LiveDraftPage() {
   const configured = hasSavedDraftConfig();
 
   const [config] = useDraftConfig();
-  const { state, markDrafted, undo, reset, yourTeamSlot, yourRoster } = useLiveDraftState(config);
+  const { state, markDrafted, undo, reset, yourTeamSlot, yourRoster, complete } =
+    useLiveDraftState(config);
   const onTheClock = pickNumberToTeamSlot(state.currentPick, config.teamCount);
   const currentRound = pickNumberToRound(state.currentPick, config.teamCount);
 
@@ -27,12 +28,16 @@ export function LiveDraftPage() {
     <PageHeader
       title="Live Draft"
       action={
-        <DraftStatusPill
-          round={currentRound}
-          pick={state.currentPick}
-          onTheClock={onTheClock}
-          isYourTurn={onTheClock === yourTeamSlot}
-        />
+        // Same convention as Mock Draft's status pill -- "Round X, Pick Y"
+        // only means something while the draft is still running.
+        !complete && (
+          <DraftStatusPill
+            round={currentRound}
+            pick={state.currentPick}
+            onTheClock={onTheClock}
+            isYourTurn={onTheClock === yourTeamSlot}
+          />
+        )
       }
       description={
         !configured && (
@@ -54,6 +59,7 @@ export function LiveDraftPage() {
         reset={reset}
         yourTeamSlot={yourTeamSlot}
         yourRoster={yourRoster}
+        complete={complete}
         onTheClock={onTheClock}
       />
     </PageHeader>

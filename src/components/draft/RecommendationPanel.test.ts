@@ -25,6 +25,7 @@ const config: DraftConfig = {
   pickSlot: 1,
   scoringType: "ppr",
   rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
+  rounds: 15,
 };
 
 describe("getRecommendations -- bestAtNeed position priority", () => {

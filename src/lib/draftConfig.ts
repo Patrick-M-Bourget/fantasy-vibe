@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import type { DraftConfig, RosterSlots } from "@/lib/types";
 import { DEFAULT_ROSTER_SLOTS } from "@/lib/types";
+import { totalRosterSize } from "@/lib/mockDraftState";
 
 /**
  * `DraftConfig` persistence. Not called out with an explicit localStorage key
@@ -14,6 +15,10 @@ export const DEFAULT_DRAFT_CONFIG: DraftConfig = {
   pickSlot: 1,
   scoringType: "ppr",
   rosterSlots: DEFAULT_ROSTER_SLOTS,
+  // Derived from the default roster, not hardcoded -- matches the
+  // pre-`rounds` behavior (draft ended once rosters were full) until a user
+  // deliberately sets their own round count.
+  rounds: totalRosterSize(DEFAULT_ROSTER_SLOTS),
 };
 
 function isRosterSlots(value: unknown): value is Partial<RosterSlots> {
@@ -39,6 +44,7 @@ export function getDraftConfig(): DraftConfig {
       pickSlot: parsed.pickSlot ?? DEFAULT_DRAFT_CONFIG.pickSlot,
       scoringType: parsed.scoringType ?? DEFAULT_DRAFT_CONFIG.scoringType,
       rosterSlots,
+      rounds: parsed.rounds ?? DEFAULT_DRAFT_CONFIG.rounds,
     };
   } catch {
     return DEFAULT_DRAFT_CONFIG;

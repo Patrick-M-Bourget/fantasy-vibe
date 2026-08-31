@@ -126,6 +126,15 @@ export function DraftConfigForm() {
     [config, setConfig],
   );
 
+  const handleRoundsChange = useCallback(
+    (value: string) => {
+      const parsed = Number.parseInt(value, 10);
+      const rounds = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+      setConfig({ ...config, rounds });
+    },
+    [config, setConfig],
+  );
+
   const handleRosterSlotChange = useCallback(
     (key: keyof RosterSlots, value: string) => {
       const parsed = Number.parseInt(value, 10);
@@ -155,7 +164,7 @@ export function DraftConfigForm() {
           <CardTitle>Draft settings</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="grid inline-gap">
               <Label htmlFor="team-count">Number of teams</Label>
               <Select
@@ -211,7 +220,25 @@ export function DraftConfigForm() {
                 </SelectContent>
               </Select>
             </div>
+
+            <div className="grid inline-gap">
+              <Label htmlFor="rounds">Number of rounds</Label>
+              <Input
+                id="rounds"
+                type="number"
+                min={1}
+                value={config.rounds}
+                onChange={(e) => handleRoundsChange(e.target.value)}
+              />
+            </div>
           </div>
+
+          <p className="text-body-sm leading-body-sm text-muted-foreground">
+            How many rounds this draft actually runs -- ends the draft (and shows a full roster
+            summary) after {config.teamCount * config.rounds} total picks, independent of the
+            roster targets below. A real draft with fewer rounds than a full roster is expected --
+            rosters just end up partially filled.
+          </p>
 
           {liveDraftLocked && (
             <p className="text-body-sm leading-body-sm text-muted-foreground">

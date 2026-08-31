@@ -1,6 +1,5 @@
 import { getRecommendations } from "@/components/draft/RecommendationPanel";
-import { bucketRoster } from "@/components/draft/RosterPanel";
-import { totalRosterSize } from "@/lib/mockDraftState";
+import { noSlackLeft } from "@/components/draft/RosterPanel";
 import type { DraftConfig, Player } from "@/lib/types";
 
 /** Returns a float in [0, 1) -- injectable so bot behavior is deterministic and testable, defaults to `Math.random` for real runs. */
@@ -19,21 +18,6 @@ const CANDIDATE_WEIGHTS = [0.4, 0.3, 0.2, 0.1] as const;
 const MAX_CANDIDATES = CANDIDATE_WEIGHTS.length;
 
 /**
- * Every non-BENCH roster slot (named positions + FLEX) still open for this
- * bot -- i.e. how many of its remaining picks are genuinely spoken for by
- * roster construction, not free to spend on a redundant/luxury player.
- * Reuses `bucketRoster` (RosterPanel) rather than re-deriving the same
- * greedy fill logic `RecommendationPanel`'s `neededPositions` already does.
- */
-function openRequiredSlots(botRosterIds: string[], players: Player[], config: DraftConfig): number {
-  return bucketRoster(botRosterIds, players, config.rosterSlots).reduce(
-    (sum, bucket) =>
-      bucket.key === "BENCH" ? sum : sum + Math.max(bucket.capacity - bucket.filled, 0),
-    0,
-  );
-}
-
-/**
  * Builds the bot's candidate pool for one pick: `getRecommendations`'s two
  * picks (bestAtNeed first, then bestValue -- the same FR2.4 valuation
  * function Live Draft's "Recommended" panel uses, not a parallel model),
@@ -43,10 +27,13 @@ function openRequiredSlots(botRosterIds: string[], players: Player[], config: Dr
  * `getRecommendations` does that filtering itself, and the padding loop
  * below needs the same already-sorted available list it computes.
  *
- * Exception: once this bot has no picks left to spare -- the number of
- * picks it still gets (its full roster size minus what it's drafted so far)
- * has dropped to (or below) the number of required named/FLEX slots still
- * open -- every remaining candidate MUST come from `bestAtNeed`, full stop.
+ * Exception: once this bot has no picks left to spare (`noSlackLeft` --
+ * RosterPanel.tsx; shared with RecommendationPanel's own DST/K eligibility
+ * gate) -- the number of picks it still gets (`config.rounds` minus what
+ * it's drafted so far, the draft's actual round count, not `rosterSlots`'
+ * construction target, since the two can now differ) has dropped to (or
+ * below) the number of required named/FLEX slots still open -- every
+ * remaining candidate MUST come from `bestAtNeed`, full stop.
  * Without this, `bestValue`/the padding candidates are always position-blind
  * (there are hundreds of undrafted skill players at any point in a ~800-
  * player pool, so they're essentially never a DST/K), and the 60% combined
@@ -69,9 +56,7 @@ export function pickCandidates(
   const available = players.filter((p) => !draftedSet.has(p.id));
   const { bestValue, bestAtNeed } = getRecommendations(players, draftedSet, botRosterIds, config);
 
-  const picksRemaining = totalRosterSize(config.rosterSlots) - botRosterIds.length;
-  const requiredSlotsOpen = openRequiredSlots(botRosterIds, players, config);
-  if (bestAtNeed && picksRemaining <= requiredSlotsOpen) {
+  if (bestAtNeed && noSlackLeft(botRosterIds, players, config.rosterSlots, config.rounds)) {
     return [bestAtNeed];
   }
 
@@ -121,7 +106,7 @@ export function chooseBotPick(candidates: Player[], random: RandomFn = Math.rand
 /**
  * FR3.1: one bot's pick for the current turn. `null` only if there are
  * literally no undrafted players left in the entire pool (shouldn't happen
- * given `isMockDraftComplete` ends the draft before rosters could outrun the
+ * given `isDraftComplete` ends the draft before rosters could outrun the
  * player pool, but guarded rather than assumed).
  */
 export function simulateBotPick(

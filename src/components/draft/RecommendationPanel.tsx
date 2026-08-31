@@ -2,7 +2,7 @@ import { TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { bucketRoster } from "@/components/draft/RosterPanel";
+import { bucketRoster, noSlackLeft } from "@/components/draft/RosterPanel";
 import { pickNumberToTeamSlot } from "@/lib/draftState";
 import type { DraftConfig, DraftPick, Player, Position } from "@/lib/types";
 import { FLEX_ELIGIBLE_POSITIONS } from "@/lib/types";
@@ -16,11 +16,12 @@ import { FLEX_ELIGIBLE_POSITIONS } from "@/lib/types";
  * a defense in round 2 -- see rankings.ts's STATS_ELIGIBLE_POSITIONS comment
  * and IMPLEMENTATION_PLAN.md). So `bestAtNeed` treats DST/K as a strictly
  * lower tier of need than any skill position, only recommended once every
- * skill-position starting slot is filled AND bench is full too (see
- * `benchIsFull` below) -- not just once starting slots are full. Without the
- * bench check, DST/K could get recommended many rounds before the real
- * "final two rounds" rule, while bench (handcuffs/upside stashes) still had
- * open room -- the actual bug a real draft surfaced this session.
+ * skill-position starting slot is filled AND there's genuinely no slack
+ * left in the draft (see `noSlackLeft`, RosterPanel.tsx) -- not just once
+ * starting slots are full. Without that second check, DST/K could get
+ * recommended many rounds before the real "final picks" rule, while bench
+ * (handcuffs/upside stashes) still had open room -- the actual bug a real
+ * draft surfaced this session.
  */
 const LOW_PRIORITY_POSITIONS: readonly Position[] = ["DST", "K"];
 
@@ -50,26 +51,8 @@ function neededPositions(
 }
 
 /**
- * Whether bench is at (or past) its configured capacity. Bench-capacity-0
- * leagues trivially return true immediately, preserving the old behavior
- * for that edge case (no bench to wait for). This is mathematically
- * equivalent to simulator.ts's `openRequiredSlots`-based "no picks left to
- * spare" check (picksRemaining <= requiredSlotsOpen reduces to exactly
- * "bench is full") -- not a second, independently-drifting rule.
- */
-function benchIsFull(
-  draftedIds: string[],
-  players: Player[],
-  rosterSlots: DraftConfig["rosterSlots"],
-): boolean {
-  const buckets = bucketRoster(draftedIds, players, rosterSlots);
-  const bench = buckets.find((bucket) => bucket.key === "BENCH")!;
-  return bench.filled >= bench.capacity;
-}
-
-/**
  * Picks the best DST/K once you're actually in the DST/K-drafting window
- * (`benchFull` gate above already handled). `available` is valueScore-
+ * (`noSlackLeft` gate below already handled). `available` is valueScore-
  * sorted, which for DST/K is 100% ADP -- used here only to decide WHICH
  * position (DST vs K) comes first, matching real strategy's "DST before K"
  * convention (already reflected in ADP; see LOW_PRIORITY_POSITIONS' doc
@@ -313,10 +296,11 @@ export interface Recommendations {
  * - `bestAtNeed`: for a skill-position need, the highest-`valueScore`
  *   undrafted player at a position where `yourRosterIds`' roster still has
  *   an open starting slot (not counting bench) -- cliff-aware, see
- *   `bestAtSkillNeed`. DST/K take priority only once bench is full too (see
- *   LOW_PRIORITY_POSITIONS/benchIsFull) and, once eligible, are chosen by
- *   real per-game production within whichever position ADP ranks first --
- *   not by `valueScore` -- see `bestAtLowPriorityNeed`'s doc comment for why.
+ *   `bestAtSkillNeed`. DST/K take priority only once there's no slack left
+ *   in the draft too (see LOW_PRIORITY_POSITIONS/`noSlackLeft`) and, once
+ *   eligible, are chosen by real per-game production within whichever
+ *   position ADP ranks first -- not by `valueScore` -- see
+ *   `bestAtLowPriorityNeed`'s doc comment for why.
  * - `bestValueFlags`/`bestAtNeedFlags`: per-player context ("Cliff," "Won't
  *   last") -- `wontSurviveToNextPick` only populates when `turnContext` is
  *   given, since it needs to know when your next turn actually comes around.
@@ -341,10 +325,10 @@ export function getRecommendations(
   const lowPriorityNeeded = new Set(
     [...needed].filter((position) => LOW_PRIORITY_POSITIONS.includes(position)),
   );
-  const benchFull = benchIsFull(yourRosterIds, players, config.rosterSlots);
+  const draftOutOfSlack = noSlackLeft(yourRosterIds, players, config.rosterSlots, config.rounds);
   const bestAtNeed =
     bestAtSkillNeed(available, skillNeeded) ??
-    (benchFull ? bestAtLowPriorityNeed(available, lowPriorityNeeded) : null) ??
+    (draftOutOfSlack ? bestAtLowPriorityNeed(available, lowPriorityNeeded) : null) ??
     null;
 
   const nextPickNumber = turnContext

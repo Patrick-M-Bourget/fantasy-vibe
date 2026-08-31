@@ -86,6 +86,7 @@ const config: DraftConfig = {
   pickSlot: 1,
   scoringType: "standard",
   rosterSlots: { QB: 1, RB: 1, WR: 1, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 0 },
+  rounds: 6,
 };
 
 const records: StaticPlayerRecord[] = [
@@ -311,6 +312,7 @@ describe("buildRankings -- tiering stays balanced at real scale (regression)", (
     pickSlot: 1,
     scoringType: "standard",
     rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
+    rounds: 15,
   };
 
   it("splits a uniform distribution into balanced tiers, not one dominant tier", () => {
@@ -341,6 +343,7 @@ describe("buildRankings -- vorp-only fallback (spec gap-fill)", () => {
     pickSlot: 1,
     scoringType: "standard",
     rosterSlots: { QB: 1, RB: 1, WR: 0, TE: 0, FLEX: 0, DST: 0, K: 0, BENCH: 0 },
+    rounds: 2,
   };
 
   const twoRbsOneWithNullAdp: StaticPlayerRecord[] = [
@@ -394,6 +397,7 @@ describe("buildRankings -- DST/K get real pointsPerGame but deliberately no VORP
     pickSlot: 1,
     scoringType: "standard",
     rosterSlots: { QB: 0, RB: 0, WR: 0, TE: 0, FLEX: 0, DST: 1, K: 1, BENCH: 0 },
+    rounds: 2,
   };
 
   function dst(id: string, sacks: number, adpValue: number): StaticPlayerRecord {

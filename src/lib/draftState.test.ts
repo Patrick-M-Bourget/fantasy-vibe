@@ -5,6 +5,7 @@ import {
   createEmptyDraftState,
   getLiveDraftState,
   hasLiveDraftPicks,
+  isDraftComplete,
   pickNumberToRound,
   pickNumberToTeamSlot,
   rosterIdsForTeamSlot,
@@ -14,12 +15,13 @@ import {
 } from "@/lib/draftState";
 import type { DraftConfig } from "@/lib/types";
 
-function config(pickSlot: number): DraftConfig {
+function config(pickSlot: number, rounds = 15): DraftConfig {
   return {
     teamCount: 12,
     pickSlot,
     scoringType: "ppr",
     rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
+    rounds,
   };
 }
 
@@ -116,6 +118,35 @@ describe("addPick / undoLastPick", () => {
   });
 });
 
+describe("isDraftComplete", () => {
+  it("is false until teamCount * rounds picks exist", () => {
+    const picks = createEmptyDraftState(1).picks; // []
+    expect(isDraftComplete(picks, 12, 15)).toBe(false);
+  });
+
+  it("is true once picks.length reaches teamCount * rounds", () => {
+    const teamCount = 12;
+    const rounds = 15;
+    let state = createEmptyDraftState(1);
+    for (let i = 0; i < teamCount * rounds; i++) {
+      state = addPick(state, `player-${i}`, (i % teamCount) + 1);
+    }
+    expect(isDraftComplete(state.picks, teamCount, rounds)).toBe(true);
+  });
+
+  it("ends independently of roster-slot totals -- an abbreviated draft (fewer rounds than a full roster) still completes", () => {
+    // 8 rounds is well short of the 15-slot default roster construction
+    // target -- rounds is its own number now, not derived from rosterSlots.
+    const teamCount = 12;
+    const rounds = 8;
+    let state = createEmptyDraftState(1);
+    for (let i = 0; i < teamCount * rounds; i++) {
+      state = addPick(state, `player-${i}`, (i % teamCount) + 1);
+    }
+    expect(isDraftComplete(state.picks, teamCount, rounds)).toBe(true);
+  });
+});
+
 describe("rosterIdsForTeamSlot", () => {
   it("filters picks to a single team slot, preserving draft order", () => {
     const picks = [
@@ -198,5 +229,61 @@ describe("useLiveDraftState -- reset", () => {
 
     expect(result.current.state).toEqual(createEmptyDraftState(5));
     expect(getLiveDraftState(5)).toEqual(createEmptyDraftState(5));
+  });
+});
+
+describe("useLiveDraftState -- complete", () => {
+  // Live Draft previously had no end condition at all -- these cover the
+  // new one, including that it's a derived flag (recomputed from
+  // config.rounds every render), not a one-way latch set once and kept.
+  it("is false with no picks", () => {
+    const { result } = renderHook(() => useLiveDraftState(config(1, 2)));
+    expect(result.current.complete).toBe(false);
+  });
+
+  it("becomes true once teamCount * rounds picks exist", () => {
+    const { result } = renderHook(() => useLiveDraftState(config(1, 1))); // 1 round, teamCount 12
+
+    act(() => {
+      for (let slot = 1; slot <= 12; slot++) {
+        result.current.markDrafted(`player-${slot}`, slot);
+      }
+    });
+
+    expect(result.current.complete).toBe(true);
+  });
+
+  it("undo from a complete state goes back to incomplete", () => {
+    const { result } = renderHook(() => useLiveDraftState(config(1, 1)));
+
+    act(() => {
+      for (let slot = 1; slot <= 12; slot++) {
+        result.current.markDrafted(`player-${slot}`, slot);
+      }
+    });
+    expect(result.current.complete).toBe(true);
+
+    act(() => {
+      result.current.undo();
+    });
+
+    expect(result.current.complete).toBe(false);
+  });
+
+  it("raising config.rounds un-sticks an already-complete draft", () => {
+    const { result, rerender } = renderHook(({ rounds }: { rounds: number }) => useLiveDraftState(config(1, rounds)), {
+      initialProps: { rounds: 1 },
+    });
+
+    act(() => {
+      for (let slot = 1; slot <= 12; slot++) {
+        result.current.markDrafted(`player-${slot}`, slot);
+      }
+    });
+    expect(result.current.complete).toBe(true);
+
+    rerender({ rounds: 2 });
+
+    expect(result.current.complete).toBe(false);
   });
 });

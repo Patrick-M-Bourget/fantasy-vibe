@@ -7,7 +7,12 @@ import {
   usePlayerBoard,
 } from "@/components/draft/PlayerBoard";
 import { PickLog } from "@/components/draft/PickLog";
-import { blockedPositions, RosterPanel } from "@/components/draft/RosterPanel";
+import {
+  AllTeamsRosterSummary,
+  blockedPositions,
+  RosterPanel,
+  TeamColumnsTable,
+} from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
   AlertDialog,
@@ -31,7 +36,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { totalRosterSize } from "@/lib/mockDraftState";
 import { pickNumberToRound, pickNumberToTeamSlot, rosterIdsForTeamSlot } from "@/lib/draftState";
 import { simulateBotPick } from "@/lib/simulator";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
@@ -112,9 +116,9 @@ function MockDraftSetup({
 }
 
 /**
- * FR3.2 finished state: round-by-round summary for every team, built
- * directly from the ordered `picks` array (never a parallel data
- * structure) -- one row per round, one column per team slot.
+ * FR3.2 finished state: your own roster, every team's roster bucketed by
+ * position slot, and a round-by-round pick log -- all built directly from
+ * the ordered `picks` array (never a parallel data structure).
  */
 function MockDraftSummary({
   picks,
@@ -131,7 +135,10 @@ function MockDraftSummary({
   playerById: Map<string, Player>;
   onReset: () => void;
 }) {
-  const rounds = totalRosterSize(config.rosterSlots);
+  // config.rounds, not rosterSlots' totals -- the draft's actual round
+  // count and a roster's full construction target can now differ (see
+  // DraftConfig.rounds's doc comment), so this table's row count has to
+  // track the former.
   const teamSlots = Array.from({ length: config.teamCount }, (_, i) => i + 1);
 
   const byRoundAndTeam = useMemo(() => {
@@ -144,6 +151,15 @@ function MockDraftSummary({
     }
     return map;
   }, [picks, config.teamCount, playerById]);
+
+  const roundRows = Array.from({ length: config.rounds }, (_, i) => {
+    const round = i + 1;
+    return {
+      key: round,
+      label: String(round),
+      cell: (teamSlot: number) => byRoundAndTeam.get(round)?.get(teamSlot) ?? "--",
+    };
+  });
 
   return (
     <div className="space-y-4">
@@ -162,40 +178,25 @@ function MockDraftSummary({
         rosterSlots={config.rosterSlots}
       />
 
+      <AllTeamsRosterSummary
+        picks={picks}
+        rosterSlots={config.rosterSlots}
+        teamCount={config.teamCount}
+        yourTeamSlot={yourTeamSlot}
+        players={rankedPlayers}
+      />
+
       <Card>
         <CardHeader>
           <CardTitle>Round-by-round summary</CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
-          <table className="w-full min-w-max text-body-sm leading-body-sm">
-            <thead>
-              <tr>
-                <th className="px-2 py-1 text-left text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
-                  Rd
-                </th>
-                {teamSlots.map((slot) => (
-                  <th
-                    key={slot}
-                    className="px-2 py-1 text-left text-label-sm leading-label-sm tracking-label-sm text-muted-foreground"
-                  >
-                    {slot === yourTeamSlot ? `Team ${slot} (you)` : `Team ${slot}`}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from({ length: rounds }, (_, i) => i + 1).map((round) => (
-                <tr key={round} className="border-t">
-                  <td className="px-2 py-1 text-muted-foreground">{round}</td>
-                  {teamSlots.map((slot) => (
-                    <td key={slot} className="max-w-40 truncate px-2 py-1">
-                      {byRoundAndTeam.get(round)?.get(slot) ?? "--"}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <TeamColumnsTable
+            rowLabelHeader="Rd"
+            teamSlots={teamSlots}
+            yourTeamSlot={yourTeamSlot}
+            rows={roundRows}
+          />
         </CardContent>
       </Card>
     </div>

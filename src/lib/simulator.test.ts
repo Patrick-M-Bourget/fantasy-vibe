@@ -25,6 +25,7 @@ const config: DraftConfig = {
   pickSlot: 1,
   scoringType: "ppr",
   rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
+  rounds: 15,
 };
 
 describe("pickCandidates", () => {
@@ -95,6 +96,7 @@ describe("pickCandidates", () => {
       pickSlot: 1,
       scoringType: "ppr",
       rosterSlots: { QB: 1, RB: 1, WR: 1, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 0 },
+      rounds: 6, // matches rosterSlots' own total here -- see the rounds-vs-rosterSlots test below for the case where they diverge
     };
     // A top-ranked skill player still sits at the head of the ranked list --
     // exactly the scenario that used to let a bot ignore its last real need
@@ -123,6 +125,48 @@ describe("pickCandidates", () => {
       almostFullRoster,
       almostFullRoster,
       tightConfig,
+    );
+    expect(candidates.map((p) => p.id)).toEqual(["dst-1"]);
+  });
+
+  // Regression test for the rounds/rosterSlots split: "picks left to spare"
+  // must come from config.rounds (the draft's actual round count), not
+  // rosterSlots' own total. Same shape as the test above, but rosterSlots
+  // is deliberately roomier (sums to 10, room for 4 bench spots) than
+  // rounds (6) -- an abbreviated draft that will never reach that bench
+  // capacity. If this bot's "picks left to spare" were still computed from
+  // rosterSlots' total (10 - 5 drafted = 5 remaining), the hard rule
+  // wouldn't fire (5 > 1 required) and a redundant skill player could sneak
+  // into what's actually this bot's last pick.
+  it("bases 'no slack left' on config.rounds, not rosterSlots' total, when the two diverge", () => {
+    const roomyRosterTightRounds: DraftConfig = {
+      teamCount: 12,
+      pickSlot: 1,
+      scoringType: "ppr",
+      rosterSlots: { QB: 1, RB: 1, WR: 1, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 4 }, // sums to 10
+      rounds: 6, // but this draft only runs 6 rounds
+    };
+    const topSkillPlayer = player({ id: "skill-1", name: "Top Skill Player", position: "WR" });
+    const theOnlyDst = player({ id: "dst-1", name: "The Only DST", position: "DST" });
+    const pool = [topSkillPlayer, theOnlyDst];
+
+    // 5 picks in, 1 round left (rounds: 6) -- but rosterSlots would allow up
+    // to 5 more (bench isn't full yet).
+    const almostFullRoster = ["qb-done", "rb-done", "wr-done", "te-done", "k-done"];
+    const rosterPlayers = [
+      player({ id: "qb-done", position: "QB" }),
+      player({ id: "rb-done", position: "RB" }),
+      player({ id: "wr-done", position: "WR" }),
+      player({ id: "te-done", position: "TE" }),
+      player({ id: "k-done", position: "K" }),
+      ...pool,
+    ];
+
+    const candidates = pickCandidates(
+      rosterPlayers,
+      almostFullRoster,
+      almostFullRoster,
+      roomyRosterTightRounds,
     );
     expect(candidates.map((p) => p.id)).toEqual(["dst-1"]);
   });

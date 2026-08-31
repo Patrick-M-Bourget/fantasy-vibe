@@ -39,6 +39,17 @@ export interface DraftConfig {
   pickSlot: number; // 1..teamCount
   scoringType: ScoringType;
   rosterSlots: RosterSlots;
+  /**
+   * How many rounds THIS draft actually runs -- independent of
+   * `rosterSlots`' totals. A real draft's round count and a roster's full
+   * construction target are two different things (e.g. a 15-round draft
+   * whose league plays a deeper bench the rest of the season); tying them
+   * together was the old implicit behavior (draft "ended" whenever
+   * `rosterSlots` summed full) and didn't hold for an abbreviated draft.
+   * Both Live Draft and Mock Draft end at `teamCount * rounds` total picks
+   * -- see `isDraftComplete` (draftState.ts).
+   */
+  rounds: number;
 }
 
 /**

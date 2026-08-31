@@ -2,8 +2,8 @@ import { DraftStatusPill } from "@/components/draft/DraftStatusPill";
 import { MockDraftSimulator } from "@/components/draft/MockDraftSimulator";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { useDraftConfig } from "@/lib/draftConfig";
-import { pickNumberToRound, pickNumberToTeamSlot } from "@/lib/draftState";
-import { isMockDraftComplete, useMockDraftState } from "@/lib/mockDraftState";
+import { isDraftComplete, pickNumberToRound, pickNumberToTeamSlot } from "@/lib/draftState";
+import { useMockDraftState } from "@/lib/mockDraftState";
 
 /**
  * Owns config/mock-draft-state here (not inside MockDraftSimulator), same
@@ -18,9 +18,7 @@ export function MockDraftPage() {
   const [config] = useDraftConfig();
   const { state, startRun, markDrafted, reset } = useMockDraftState();
 
-  const complete = state
-    ? isMockDraftComplete(state.picks, config.teamCount, config.rosterSlots)
-    : false;
+  const complete = state ? isDraftComplete(state.picks, config.teamCount, config.rounds) : false;
   const onTheClock = state ? pickNumberToTeamSlot(state.currentPick, config.teamCount) : null;
   const currentRound = state ? pickNumberToRound(state.currentPick, config.teamCount) : null;
   const isYourTurn = state !== null && onTheClock === state.pickSlot;

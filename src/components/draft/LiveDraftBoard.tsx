@@ -6,7 +6,7 @@ import {
   usePlayerBoard,
 } from "@/components/draft/PlayerBoard";
 import { PickLog } from "@/components/draft/PickLog";
-import { blockedPositions, RosterPanel } from "@/components/draft/RosterPanel";
+import { AllTeamsRosterSummary, blockedPositions, RosterPanel } from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
   AlertDialog,
@@ -57,10 +57,11 @@ export function LiveDraftBoard({
   reset,
   yourTeamSlot,
   yourRoster,
+  complete,
   onTheClock,
 }: Pick<
   LiveDraftStateActions,
-  "state" | "markDrafted" | "undo" | "reset" | "yourTeamSlot" | "yourRoster"
+  "state" | "markDrafted" | "undo" | "reset" | "yourTeamSlot" | "yourRoster" | "complete"
 > & {
   config: DraftConfig;
   onTheClock: number;
@@ -239,79 +240,33 @@ export function LiveDraftBoard({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 layout-gap lg:grid-cols-[minmax(0,1fr)_320px]">
+      {complete ? (
+        /*
+         * FR2's new end condition (config.rounds): board is replaced by a
+         * finished view once `teamCount * rounds` picks exist, matching Mock
+         * Draft's finished state -- your roster, every team's roster
+         * bucketed by position, and the full pick log. This is a derived
+         * flag, not a one-way latch (see `complete`'s doc comment on
+         * `LiveDraftStateActions`): the toolbar above still has Undo/Reset,
+         * and raising `rounds` back up in Config un-hides the board again --
+         * a real draft running longer than planned isn't a dead end.
+         */
         <div className="space-y-4">
-          {/*
-           * Confined to this grid column (not full width) -- PlayerRow's
-           * fixed-width column template makes the header's PPG/ADP/TEAM/BYE/
-           * STATUS columns land wherever THIS container's right edge is.
-           * Rendering it full width (spanning the sidebar's space too, as a
-           * previous version did) stretched the header's own PLAYER column
-           * wider than the rows', shifting every column after it out of
-           * alignment with the actual data below. Keeping the toolbar and
-           * PlayerBoardRows as one wrapped child here (rather than the
-           * toolbar sitting outside the grid) still leaves the grid with
-           * exactly two children -- this div and the sidebar -- so their
-           * tops still line up automatically, same as the "Mark next pick
-           * as" bar above achieves by staying outside the grid entirely.
-           */}
-          <div className="sticky top-0 z-10 bg-background toolbar-padding">
-            <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
-          </div>
-          <PlayerBoardRows
-            tierGroups={board.tierGroups}
-            onSelect={handleSelect}
-            recommendations={recommendations}
-            blockedPositions={blocked}
-            emptyMessage={
-              board.nameQuery.trim() !== ""
-                ? `No players match "${board.nameQuery.trim()}".`
-                : "No players to show."
-            }
-          />
-        </div>
-
-        {/*
-         * Sticky, not just static -- the left column is much taller than the
-         * viewport on a long board, so without this the roster/
-         * recommendations would scroll away entirely while scanning
-         * available players. `self-start` is required, not optional: the
-         * default `align-items: stretch` would grow this element to the
-         * full grid ROW height (matching the rows column's, since it's the
-         * taller sibling), and a sticky element that's already as tall as
-         * its own scroll range has nothing left to "stick" against -- it
-         * just scrolls normally with the rest of the row. `self-start` keeps
-         * this element at its own natural (short) height instead, anchored
-         * to the top of the row, which is what actually gives `sticky`
-         * something to stick to.
-         *
-         * `top-24` (96px), not `top-0`: the toolbar above (in the other grid
-         * column) is ALSO sticky at the true top of the page, so this
-         * sidebar needs to stick just below it, not underneath/behind it.
-         * 96px comes from that toolbar's own rendered height (toolbar-padding
-         * wrapper padding + the search/tabs row + the column header row) --
-         * approximate, not measured live, so it may need a small nudge if
-         * the toolbar's height ever changes.
-         */}
-        <div className="sticky top-24 h-fit space-y-6 self-start">
+          <h2 className="text-headline-md leading-headline-md font-headline-md">
+            Draft complete
+          </h2>
           <RosterPanel
             players={rankedPlayers}
             draftedIds={yourRoster}
             rosterSlots={config.rosterSlots}
           />
-          <RecommendationPanel
-            recommendations={recommendations}
-            onSelect={handleSelect}
-            blockedPositions={blocked}
+          <AllTeamsRosterSummary
+            picks={state.picks}
+            rosterSlots={config.rosterSlots}
+            teamCount={config.teamCount}
+            yourTeamSlot={yourTeamSlot}
+            players={rankedPlayers}
           />
-          {/*
-           * Undo removes the most recent pick with no on-screen confirmation
-           * of what that pick even was -- this is the only place in Live
-           * Draft to see pick history at all, matching Mock Draft's PickLog.
-           * Bounded height (max-h-96, inherited from PickLog itself) keeps
-           * this from growing the sticky sidebar past the viewport on a long
-           * draft.
-           */}
           <PickLog
             picks={state.picks}
             teamCount={config.teamCount}
@@ -320,7 +275,90 @@ export function LiveDraftBoard({
             emptyMessage="No picks logged yet."
           />
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 layout-gap lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="space-y-4">
+            {/*
+             * Confined to this grid column (not full width) -- PlayerRow's
+             * fixed-width column template makes the header's PPG/ADP/TEAM/BYE/
+             * STATUS columns land wherever THIS container's right edge is.
+             * Rendering it full width (spanning the sidebar's space too, as a
+             * previous version did) stretched the header's own PLAYER column
+             * wider than the rows', shifting every column after it out of
+             * alignment with the actual data below. Keeping the toolbar and
+             * PlayerBoardRows as one wrapped child here (rather than the
+             * toolbar sitting outside the grid) still leaves the grid with
+             * exactly two children -- this div and the sidebar -- so their
+             * tops still line up automatically, same as the "Mark next pick
+             * as" bar above achieves by staying outside the grid entirely.
+             */}
+            <div className="sticky top-0 z-10 bg-background toolbar-padding">
+              <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
+            </div>
+            <PlayerBoardRows
+              tierGroups={board.tierGroups}
+              onSelect={handleSelect}
+              recommendations={recommendations}
+              blockedPositions={blocked}
+              emptyMessage={
+                board.nameQuery.trim() !== ""
+                  ? `No players match "${board.nameQuery.trim()}".`
+                  : "No players to show."
+              }
+            />
+          </div>
+
+          {/*
+           * Sticky, not just static -- the left column is much taller than the
+           * viewport on a long board, so without this the roster/
+           * recommendations would scroll away entirely while scanning
+           * available players. `self-start` is required, not optional: the
+           * default `align-items: stretch` would grow this element to the
+           * full grid ROW height (matching the rows column's, since it's the
+           * taller sibling), and a sticky element that's already as tall as
+           * its own scroll range has nothing left to "stick" against -- it
+           * just scrolls normally with the rest of the row. `self-start` keeps
+           * this element at its own natural (short) height instead, anchored
+           * to the top of the row, which is what actually gives `sticky`
+           * something to stick to.
+           *
+           * `top-24` (96px), not `top-0`: the toolbar above (in the other grid
+           * column) is ALSO sticky at the true top of the page, so this
+           * sidebar needs to stick just below it, not underneath/behind it.
+           * 96px comes from that toolbar's own rendered height (toolbar-padding
+           * wrapper padding + the search/tabs row + the column header row) --
+           * approximate, not measured live, so it may need a small nudge if
+           * the toolbar's height ever changes.
+           */}
+          <div className="sticky top-24 h-fit space-y-6 self-start">
+            <RosterPanel
+              players={rankedPlayers}
+              draftedIds={yourRoster}
+              rosterSlots={config.rosterSlots}
+            />
+            <RecommendationPanel
+              recommendations={recommendations}
+              onSelect={handleSelect}
+              blockedPositions={blocked}
+            />
+            {/*
+             * Undo removes the most recent pick with no on-screen confirmation
+             * of what that pick even was -- this is the only place in Live
+             * Draft to see pick history at all, matching Mock Draft's PickLog.
+             * Bounded height (max-h-96, inherited from PickLog itself) keeps
+             * this from growing the sticky sidebar past the viewport on a long
+             * draft.
+             */}
+            <PickLog
+              picks={state.picks}
+              teamCount={config.teamCount}
+              yourTeamSlot={yourTeamSlot}
+              playerById={playerById}
+              emptyMessage="No picks logged yet."
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

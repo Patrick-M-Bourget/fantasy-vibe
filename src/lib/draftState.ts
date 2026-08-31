@@ -112,6 +112,18 @@ export function rosterIdsForTeamSlot(picks: DraftPick[], teamSlot: number): stri
   return picks.filter((pick) => pick.teamSlot === teamSlot).map((pick) => pick.playerId);
 }
 
+/**
+ * Whether the draft has run its configured number of rounds -- every team
+ * gets exactly one pick per round in snake order, so `teamCount * rounds` is
+ * the total pick count at which it's over. Shared by Live Draft and Mock
+ * Draft (previously Mock Draft alone had an end condition, derived from
+ * `rosterSlots` totals rather than a real round count -- see
+ * `DraftConfig.rounds`'s doc comment).
+ */
+export function isDraftComplete(picks: DraftPick[], teamCount: number, rounds: number): boolean {
+  return picks.length >= teamCount * rounds;
+}
+
 export interface LiveDraftStateActions {
   state: DraftState;
   /** FR2.1: mark any player as drafted by any team -- always allowed regardless of whose turn it is. */
@@ -123,6 +135,12 @@ export interface LiveDraftStateActions {
   yourTeamSlot: number;
   /** Derived from `picks` filtered to `teamSlot === yourTeamSlot`, not separately tracked state. */
   yourRoster: string[];
+  /**
+   * `isDraftComplete` against `config.rounds` -- Live Draft previously had no
+   * end condition at all. Still editable via `undo`/a larger `rounds` value,
+   * so this is a derived flag, not a one-way latch.
+   */
+  complete: boolean;
 }
 
 /**
@@ -172,6 +190,7 @@ export function useLiveDraftState(config: DraftConfig): LiveDraftStateActions {
 
   const yourTeamSlot = state.pickSlot;
   const yourRoster = rosterIdsForTeamSlot(state.picks, yourTeamSlot);
+  const complete = isDraftComplete(state.picks, config.teamCount, config.rounds);
 
-  return { state, markDrafted, undo, reset, yourTeamSlot, yourRoster };
+  return { state, markDrafted, undo, reset, yourTeamSlot, yourRoster, complete };
 }

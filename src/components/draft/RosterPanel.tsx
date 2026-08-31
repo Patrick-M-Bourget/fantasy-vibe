@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Player, Position, RosterSlots } from "@/lib/types";
+import { rosterIdsForTeamSlot } from "@/lib/draftState";
+import type { DraftPick, Player, Position, RosterSlots } from "@/lib/types";
 import { FLEX_ELIGIBLE_POSITIONS } from "@/lib/types";
 
 /** Named position slots that map 1:1 onto `Player.position` -- everything in `RosterSlots` except FLEX/BENCH. */
@@ -116,6 +117,37 @@ export function blockedPositions(
 }
 
 /**
+ * Whether this roster has no more picks to spare before it runs out of
+ * rounds -- every pick it has left (`rounds` minus what it's drafted so
+ * far) is already spoken for by a still-open named/FLEX slot. Shared by
+ * `simulator.ts`'s bot "no luxury picks left, force the real need" rule
+ * and `RecommendationPanel`'s DST/K eligibility gate (DST/K only ever get
+ * recommended once there's no slack left to spend on them early -- see
+ * LOW_PRIORITY_POSITIONS' doc comment there).
+ *
+ * Both call sites used to derive this from "is bench full" alone, back
+ * when a draft always ran exactly `totalRosterSize(rosterSlots)` rounds --
+ * bench-full and "no rounds left" were the same event by construction. Now
+ * that `rounds` is independently configurable (`DraftConfig.rounds`), an
+ * abbreviated draft can run out of rounds well before bench ever fills, so
+ * this checks rounds directly instead of using bench capacity as a proxy.
+ */
+export function noSlackLeft(
+  draftedIds: string[],
+  players: Player[],
+  rosterSlots: RosterSlots,
+  rounds: number,
+): boolean {
+  const requiredSlotsOpen = bucketRoster(draftedIds, players, rosterSlots).reduce(
+    (sum, bucket) =>
+      bucket.key === "BENCH" ? sum : sum + Math.max(bucket.capacity - bucket.filled, 0),
+    0,
+  );
+  const picksRemaining = rounds - draftedIds.length;
+  return picksRemaining <= requiredSlotsOpen;
+}
+
+/**
  * Shows your roster's filled slots against `DraftConfig.rosterSlots` (FR2.3),
  * e.g. "RB: 2/2". Reused unchanged by Phase 3. `draftedIds` is your roster's
  * playerIds in draft order (a derived view over `picks`, not separately
@@ -174,6 +206,132 @@ export function RosterPanel({
             )}
           </div>
         ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+export interface TeamColumnsTableRow {
+  key: string | number;
+  label: string;
+  /** One cell's text for the given team slot -- computed lazily per column, not precomputed per row, so callers can pull from whatever per-team lookup they already built. */
+  cell: (teamSlot: number) => string;
+}
+
+/**
+ * Shared "one column per team" table shell -- a Card's contents are the
+ * caller's own (title differs, e.g. "Round-by-round summary" vs. "Every
+ * team's roster"), but the table itself (team-slot header row, truncated
+ * cells) was previously duplicated between Mock Draft's round-by-round grid
+ * and this file's own `AllTeamsRosterSummary` below. `rows` carries
+ * whatever varies (a round number + player name, or a roster slot + list of
+ * names) -- this component only knows how to lay a row out, not what a row
+ * means.
+ */
+export function TeamColumnsTable({
+  rowLabelHeader,
+  teamSlots,
+  yourTeamSlot,
+  rows,
+}: {
+  rowLabelHeader: string;
+  teamSlots: number[];
+  yourTeamSlot: number;
+  rows: TeamColumnsTableRow[];
+}) {
+  return (
+    <table className="w-full min-w-max text-body-sm leading-body-sm">
+      <thead>
+        <tr>
+          <th className="px-2 py-1 text-left text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
+            {rowLabelHeader}
+          </th>
+          {teamSlots.map((slot) => (
+            <th
+              key={slot}
+              className="px-2 py-1 text-left text-label-sm leading-label-sm tracking-label-sm text-muted-foreground"
+            >
+              {slot === yourTeamSlot ? `Team ${slot} (you)` : `Team ${slot}`}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.key} className="border-t">
+            <td className="px-2 py-1 text-muted-foreground">{row.label}</td>
+            {teamSlots.map((slot) => (
+              <td key={slot} className="max-w-40 truncate px-2 py-1">
+                {row.cell(slot)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * Every team's roster, bucketed by position slot -- the "summary of each
+ * team's roster" shown when a draft (Live or Mock) completes. Unlike
+ * `RosterPanel` (your own roster, named-slot lines + a bench position list),
+ * this is all teams at once: rows are roster slots, columns are teams,
+ * reusing the exact same `bucketRoster` greedy fill every other roster view
+ * in this file already uses -- so "your roster" here and in `RosterPanel`
+ * can never disagree about which bucket a given pick landed in.
+ */
+export function AllTeamsRosterSummary({
+  picks,
+  rosterSlots,
+  teamCount,
+  yourTeamSlot,
+  players,
+}: {
+  picks: DraftPick[];
+  rosterSlots: RosterSlots;
+  teamCount: number;
+  yourTeamSlot: number;
+  players: Player[];
+}) {
+  // Keyed by primitive `teamCount`, not a freshly-allocated team-slot array
+  // -- an array literal as a dependency would never be referentially equal
+  // across renders, defeating this memo every time.
+  const bucketsByTeam = useMemo(() => {
+    const map = new Map<number, RosterSlotStatus[]>();
+    for (let slot = 1; slot <= teamCount; slot++) {
+      map.set(slot, bucketRoster(rosterIdsForTeamSlot(picks, slot), players, rosterSlots));
+    }
+    return map;
+  }, [picks, teamCount, players, rosterSlots]);
+
+  const teamSlots = Array.from({ length: teamCount }, (_, i) => i + 1);
+  // Slot key/label/capacity order is identical for every team (bucketRoster
+  // always returns SLOT_DISPLAY_ORDER) -- team 1's buckets are enough to
+  // build the row list.
+  const slotOrder = bucketsByTeam.get(teamSlots[0]) ?? [];
+  const rows: TeamColumnsTableRow[] = slotOrder.map((slotStatus) => ({
+    key: slotStatus.key,
+    label: slotStatus.capacity > 0 ? `${slotStatus.label} (${slotStatus.capacity})` : slotStatus.label,
+    cell: (teamSlot) => {
+      const teamPlayers =
+        bucketsByTeam.get(teamSlot)?.find((bucket) => bucket.key === slotStatus.key)?.players ?? [];
+      return teamPlayers.length > 0 ? teamPlayers.map((p) => p.name).join(", ") : "--";
+    },
+  }));
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Every team&apos;s roster</CardTitle>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        <TeamColumnsTable
+          rowLabelHeader="Slot"
+          teamSlots={teamSlots}
+          yourTeamSlot={yourTeamSlot}
+          rows={rows}
+        />
       </CardContent>
     </Card>
   );

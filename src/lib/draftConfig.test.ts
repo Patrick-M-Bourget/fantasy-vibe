@@ -16,6 +16,12 @@ beforeEach(() => {
   localStorage.clear();
 });
 
+describe("DEFAULT_DRAFT_CONFIG", () => {
+  it("defaults rounds to the default roster's own total, matching the pre-`rounds` behavior", () => {
+    expect(DEFAULT_DRAFT_CONFIG.rounds).toBe(15); // 1+2+2+1+1+1+1+6
+  });
+});
+
 describe("getDraftConfig -- defaults and malformed-data recovery", () => {
   it("returns the default config when nothing is stored", () => {
     expect(getDraftConfig()).toEqual(DEFAULT_DRAFT_CONFIG);
@@ -46,12 +52,18 @@ describe("getDraftConfig -- defaults and malformed-data recovery", () => {
     expect(getDraftConfig().rosterSlots).toEqual(DEFAULT_ROSTER_SLOTS);
   });
 
-  it("preserves a fully custom config exactly", () => {
+  it("falls back to the default rounds when rounds is missing", () => {
+    localStorage.setItem(DRAFT_CONFIG_KEY, JSON.stringify({ teamCount: 10 }));
+    expect(getDraftConfig().rounds).toBe(DEFAULT_DRAFT_CONFIG.rounds);
+  });
+
+  it("preserves a fully custom config exactly, including a rounds value independent of rosterSlots' own total", () => {
     const custom: DraftConfig = {
       teamCount: 10,
       pickSlot: 7,
       scoringType: "half-ppr",
-      rosterSlots: { QB: 2, RB: 2, WR: 3, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 5 },
+      rosterSlots: { QB: 2, RB: 2, WR: 3, TE: 1, FLEX: 0, DST: 1, K: 1, BENCH: 5 }, // sums to 15
+      rounds: 20, // deliberately not 15 -- rounds is its own number, not derived
     };
     setDraftConfig(custom);
     expect(getDraftConfig()).toEqual(custom);

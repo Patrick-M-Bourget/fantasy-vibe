@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { addPick, createEmptyDraftState, isDraftPick } from "@/lib/draftState";
-import type { DraftPick, DraftState, RosterSlots } from "@/lib/types";
+import type { DraftState, RosterSlots } from "@/lib/types";
 
 /**
  * `DraftState` persistence for the Mock Draft Simulator (FR3.2/FR3.3) --
@@ -55,18 +55,15 @@ export function clearMockDraftState(): void {
   }
 }
 
-/** Total roster size (all named slots + FLEX + BENCH) -- one team's full roster count. */
+/**
+ * Total roster size (all named slots + FLEX + BENCH) -- one team's full
+ * roster-construction target. NOT the draft's round count: that's
+ * `DraftConfig.rounds`, independently configurable (see its doc comment) --
+ * this is only a fallback for `rounds`' default value and roster-capacity
+ * display, not draft-completion math (`isDraftComplete`, draftState.ts).
+ */
 export function totalRosterSize(rosterSlots: RosterSlots): number {
   return Object.values(rosterSlots).reduce((sum, count) => sum + count, 0);
-}
-
-/** FR3.3: the draft ends when every team has a full roster, named slots + FLEX + BENCH included. */
-export function isMockDraftComplete(
-  picks: DraftPick[],
-  teamCount: number,
-  rosterSlots: RosterSlots,
-): boolean {
-  return picks.length >= teamCount * totalRosterSize(rosterSlots);
 }
 
 export interface MockDraftStateActions {
