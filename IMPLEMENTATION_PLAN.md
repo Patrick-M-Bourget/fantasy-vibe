@@ -52,7 +52,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - Tier-grouped sections (not a flat table) — the tier boundary itself is the layout signal, not a cell value
 - Position pills filter which players appear; tier grouping stays intact within the filtered set
 - Recomputes on scoring-type change
-- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card. (Phase 3.9 added an 8th column, PROJ, between PPG and ADP -- display-only, doesn't feed `valueScore`/tier the way ADP/PPG do. Phase 3.10 added a 9th, NOTES, at the end -- see its own phase entry.)
+- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card. (Phase 3.9 added an 8th column, PROJ, between PPG and ADP -- display-only, doesn't feed `valueScore`/tier the way ADP/PPG do. Phase 3.10 added a 9th, NOTES, right after PLAYER -- see its own phase entry.)
 - **Name search + position filter, both in `PlayerBoard`** (shared by all three modes, not re-implemented per mode): a case-insensitive substring match against `player.name`, combined with the position tabs via AND (`filterPlayers`, unit-tested in `PlayerBoard.test.ts`). The search input, position tabs, and `PlayerRowHeader` all stick together as one block (`sticky top-0` on their shared wrapper, not on each independently — two independently-sticky siblings at the same offset would overlap instead of stacking) so the board stays filterable/scannable no matter how far down a long tier list you've scrolled
 
 **FR1.5 — Data freshness controls** (Config screen)
@@ -416,8 +416,11 @@ list) -- not RosterPanel, PickLog, or the draft-complete summary grids.
   Escape reverts. Every interaction stops propagation, since `PlayerRow`'s
   own wrapping `div` is itself a click/Enter/Space "mark as drafted" target
   in Live Draft/Mock Draft. NOTES added as a 9th grid column (`ROW_GRID_COLUMNS`,
-  8rem, last) and as its own full-width line in the `md:hidden` mobile
-  stacked card (editable there too, per the "everywhere" decision).
+  8rem, right after PLAYER -- moved there from trailing-last per user
+  follow-up request, since it's the other field a user actually types
+  into, not a ranking stat) and as its own full-width line in the
+  `md:hidden` mobile stacked card (editable there too, per the
+  "everywhere" decision).
 - **Real bug found and fixed while adding the column, not caused by
   `NotesCell` itself:** `ROW_GRID_COLUMNS`' `justify-items-start` means a
   grid item defaults to sizing itself to its own CONTENT rather than

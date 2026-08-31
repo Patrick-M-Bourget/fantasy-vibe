@@ -50,15 +50,21 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * wider than a per-game average ("22.9"), same reasoning as BYE's own
  * 3.5rem for "Bye 14".
  *
- * NOTES (last column, 8rem) is the one exception to "every track holds a
- * fixed, ranking-derived value" -- freeform user text, truncated when
- * idle and swapped for an inline `Input` while editing (`NotesCell`
+ * NOTES (right after PLAYER, 8rem) is the one exception to "every track
+ * holds a fixed, ranking-derived value" -- freeform user text, truncated
+ * when idle and swapped for an inline `Input` while editing (`NotesCell`
  * below). 8rem fits a short tag ("watch role", "buy the dip") without
  * making the row noticeably wider; longer notes truncate, same `truncate`
- * pattern already used for the player name and badge cells.
+ * pattern already used for the player name and badge cells. Placed right
+ * next to the name (not trailing after STATUS) since it's the other
+ * player-identity-adjacent field a user actually types into, not a
+ * ranking stat -- both `PlayerRowHeader` and `PlayerRow` split their
+ * `SORTABLE_COLUMNS` rendering into "POS/PLAYER" then NOTES then the rest
+ * to put it there without changing NOTES' (non-)participation in sorting
+ * or the mobile sort `Select`'s column order.
  */
 const ROW_GRID_COLUMNS =
-  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem_8rem] md:items-center md:justify-items-start md:row-column-gap";
+  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_8rem_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -155,7 +161,21 @@ export function PlayerRowHeader({
         "border-b border-l-2 border-l-transparent bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
       )}
     >
-      {SORTABLE_COLUMNS.map(({ key, label }) => (
+      {/* POS/PLAYER always lead (see ROW_GRID_COLUMNS' doc comment) -- NOTES'
+          grid position sits between them and the rest, independent of
+          NOTES' own exclusion from SORTABLE_COLUMNS/sorting. */}
+      {SORTABLE_COLUMNS.slice(0, 2).map(({ key, label }) => (
+        <SortableColumnHeader
+          key={key}
+          column={key}
+          label={label}
+          sortColumn={sortColumn}
+          sortDirection={sortDirection}
+          onSort={onSort}
+        />
+      ))}
+      <span>NOTES</span>
+      {SORTABLE_COLUMNS.slice(2).map(({ key, label }) => (
         <SortableColumnHeader
           key={key}
           column={key}
@@ -166,7 +186,6 @@ export function PlayerRowHeader({
         />
       ))}
       <span>STATUS</span>
-      <span>NOTES</span>
     </div>
   );
 }
@@ -383,6 +402,7 @@ export function PlayerRow({
             </Badge>
           )}
         </span>
+        <NotesCell playerId={player.id} note={note} onNoteChange={onNoteChange} />
         <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
         <span className="text-muted-foreground">{formatDecimal(player.projectedPoints)}</span>
         <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
@@ -401,7 +421,6 @@ export function PlayerRow({
         ) : (
           <span />
         )}
-        <NotesCell playerId={player.id} note={note} onNoteChange={onNoteChange} />
       </div>
 
       {/*
