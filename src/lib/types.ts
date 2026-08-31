@@ -251,3 +251,32 @@ export interface DraftState {
   picks: DraftPick[];
   currentPick: number;
 }
+
+/**
+ * One saved Live Draft -- Live Draft supports multiple named, independently
+ * resumable drafts (e.g. one real per real league), unlike Mock Draft's
+ * single disposable `mockDraftState` run. `name` is auto-generated from
+ * `createdAt` at creation time (no manual rename in v1).
+ *
+ * `teamCount`/`rounds` are frozen once this session has its first pick,
+ * deliberately NOT read live from `DraftConfig` the way `scoringType`/
+ * `rosterSlots`/`recommendationSettings` still are -- those only affect how
+ * players are ranked/displayed today and are safe to always show fresh, but
+ * `teamCount`/`rounds` determine snake-order pick attribution and
+ * completion for THIS specific draft. Without freezing them, switching to
+ * an older session after changing Config for a *different* league (a
+ * realistic scenario now that multiple drafts are supported -- a 10-team
+ * league and a 12-team league aren't unusual to both be tracking) would
+ * silently misattribute or miscount that older draft's own picks. While
+ * the session still has zero picks, these two mirror the live `DraftConfig`
+ * (same "still syncable pre-pick, locked after" rule `DraftConfig.pickSlot`
+ * -- carried in `state.pickSlot` -- already had before sessions existed).
+ */
+export interface LiveDraftSession {
+  id: string;
+  name: string;
+  createdAt: string; // ISO timestamp
+  teamCount: number;
+  rounds: number;
+  state: DraftState;
+}

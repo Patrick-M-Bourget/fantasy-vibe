@@ -3,22 +3,23 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   addPick,
   createEmptyDraftState,
-  getLiveDraftState,
-  hasLiveDraftPicks,
+  createLiveDraftSession,
+  getLiveDraftSessions,
+  hasActiveLiveDraftPicks,
   isDraftComplete,
   pickNumberToRound,
   pickNumberToTeamSlot,
   rosterIdsForTeamSlot,
-  setLiveDraftState,
+  setLiveDraftSessions,
   undoLastPick,
-  useLiveDraftState,
+  useLiveDraftSessions,
 } from "@/lib/draftState";
 import { DEFAULT_RECOMMENDATION_SETTINGS } from "@/lib/types";
 import type { DraftConfig } from "@/lib/types";
 
-function config(pickSlot: number, rounds = 15): DraftConfig {
+function config(pickSlot: number, rounds = 15, teamCount = 12): DraftConfig {
   return {
-    teamCount: 12,
+    teamCount,
     pickSlot,
     scoringType: "ppr",
     rosterSlots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DST: 1, K: 1, BENCH: 6 },
@@ -162,89 +163,195 @@ describe("rosterIdsForTeamSlot", () => {
   });
 });
 
-describe("localStorage round trip", () => {
-  it("getLiveDraftState falls back to an empty state seeded from the given pickSlot when nothing is stored", () => {
-    expect(getLiveDraftState(5)).toEqual(createEmptyDraftState(5));
+describe("getLiveDraftSessions / setLiveDraftSessions / hasActiveLiveDraftPicks", () => {
+  it("auto-creates a single empty session seeded from config when nothing is stored", () => {
+    const data = getLiveDraftSessions(config(5));
+    expect(data.sessions).toHaveLength(1);
+    expect(data.sessions[0].state).toEqual(createEmptyDraftState(5));
+    expect(data.sessions[0].teamCount).toBe(12);
+    expect(data.sessions[0].rounds).toBe(15);
+    expect(data.activeSessionId).toBe(data.sessions[0].id);
   });
 
-  it("setLiveDraftState persists, and getLiveDraftState reads it back exactly", () => {
-    const state = addPick(createEmptyDraftState(4), "player-a", 4);
-    setLiveDraftState(state);
-    expect(getLiveDraftState(4)).toEqual(state);
+  it("setLiveDraftSessions persists, and getLiveDraftSessions reads it back exactly", () => {
+    const session = createLiveDraftSession(config(4));
+    const withPick = { ...session, state: addPick(session.state, "player-a", 4) };
+    const data = { sessions: [withPick], activeSessionId: withPick.id };
+
+    setLiveDraftSessions(data);
+
+    expect(getLiveDraftSessions(config(4))).toEqual(data);
   });
 
-  it("hasLiveDraftPicks is false with nothing stored or an empty state, true once a pick exists", () => {
-    expect(hasLiveDraftPicks()).toBe(false);
+  it("hasActiveLiveDraftPicks is false with nothing stored or an empty active session, true once the active session has a pick", () => {
+    expect(hasActiveLiveDraftPicks()).toBe(false);
 
-    setLiveDraftState(createEmptyDraftState(4));
-    expect(hasLiveDraftPicks()).toBe(false);
+    const empty = createLiveDraftSession(config(4));
+    setLiveDraftSessions({ sessions: [empty], activeSessionId: empty.id });
+    expect(hasActiveLiveDraftPicks()).toBe(false);
 
-    setLiveDraftState(addPick(createEmptyDraftState(4), "player-a", 4));
-    expect(hasLiveDraftPicks()).toBe(true);
+    const withPick = { ...empty, state: addPick(empty.state, "player-a", 4) };
+    setLiveDraftSessions({ sessions: [withPick], activeSessionId: withPick.id });
+    expect(hasActiveLiveDraftPicks()).toBe(true);
+  });
+
+  it("only looks at the ACTIVE session -- a different, non-active session having picks doesn't count", () => {
+    const activeEmpty = createLiveDraftSession(config(4));
+    const other = createLiveDraftSession(config(6));
+    const otherWithPicks = { ...other, state: addPick(other.state, "player-a", 6) };
+    setLiveDraftSessions({
+      sessions: [activeEmpty, otherWithPicks],
+      activeSessionId: activeEmpty.id,
+    });
+
+    expect(hasActiveLiveDraftPicks()).toBe(false);
   });
 });
 
-describe("useLiveDraftState -- pickSlot sync across remounts (regression)", () => {
+describe("useLiveDraftSessions -- teamCount/rounds/pickSlot sync across remounts (regression)", () => {
   // The actual bug: Config and Live Draft are different routes, so this
-  // hook fully unmounts while the user edits pickSlot on /config. On
-  // remount it loads whatever was already in localStorage from an earlier
-  // empty session -- if the sync check only compared "did config.pickSlot
-  // change since last render" (initialized from the *current* config on
-  // mount), it would trivially see no change and never notice the loaded
-  // state's pickSlot was stale. Reproduces that exact sequence: persist an
-  // empty state at pickSlot 1 (simulating an earlier visit), then mount the
-  // hook fresh with a *different* config.pickSlot (simulating the user
-  // having since changed it on the Config page).
-  it("adopts the current config.pickSlot on a fresh mount, even if a stale empty state was already persisted", () => {
-    setLiveDraftState(createEmptyDraftState(1));
+  // hook fully unmounts while the user edits Config. On remount it loads
+  // whatever was already persisted from an earlier session -- if the sync
+  // check only compared "did config change since last render" (initialized
+  // from the *current* config on mount), it would trivially see no change
+  // and never notice the loaded session was stale. Reproduces that exact
+  // sequence: persist an empty session seeded from one config (simulating
+  // an earlier visit), then mount the hook fresh with a *different* config
+  // (simulating the user having since changed it on the Config page).
+  it("adopts the current config's teamCount/rounds/pickSlot on a fresh mount, even if a stale empty session was already persisted", () => {
+    const stale = createLiveDraftSession(config(1, 10, 8));
+    setLiveDraftSessions({ sessions: [stale], activeSessionId: stale.id });
 
-    const { result } = renderHook(() => useLiveDraftState(config(5)));
+    const { result } = renderHook(() => useLiveDraftSessions(config(5, 15, 12)));
 
-    expect(result.current.state.pickSlot).toBe(5);
+    expect(result.current.activeSession.state.pickSlot).toBe(5);
+    expect(result.current.activeSession.teamCount).toBe(12);
+    expect(result.current.activeSession.rounds).toBe(15);
     expect(result.current.yourTeamSlot).toBe(5);
   });
 
-  it("does NOT override pickSlot once picks exist -- the FR2.5 lock's other half", () => {
-    setLiveDraftState(addPick(createEmptyDraftState(1), "player-a", 1));
+  it("does NOT override once the active session has picks -- the FR2.5 lock's other half, now covering teamCount/rounds too", () => {
+    const inProgress = createLiveDraftSession(config(1, 10, 8));
+    const withPick = { ...inProgress, state: addPick(inProgress.state, "player-a", 1) };
+    setLiveDraftSessions({ sessions: [withPick], activeSessionId: withPick.id });
 
-    const { result } = renderHook(() => useLiveDraftState(config(5)));
+    const { result } = renderHook(() => useLiveDraftSessions(config(5, 15, 12)));
 
-    // A real draft is in progress at pickSlot 1 -- DraftConfigForm blocks
-    // editing config.pickSlot once picks exist, but this hook shouldn't
-    // trust that alone; it must not silently reattribute an in-progress
-    // draft's picks to a different team even if config disagrees.
-    expect(result.current.state.pickSlot).toBe(1);
+    // A real draft is in progress at teamCount 8 / pickSlot 1 -- DraftConfigForm
+    // blocks editing config.teamCount/pickSlot once the active session has
+    // picks, but this hook shouldn't trust that alone; it must not silently
+    // reattribute an in-progress draft's picks to a different team/league
+    // size even if config disagrees.
+    expect(result.current.activeSession.state.pickSlot).toBe(1);
+    expect(result.current.activeSession.teamCount).toBe(8);
+    expect(result.current.activeSession.rounds).toBe(10);
     expect(result.current.yourTeamSlot).toBe(1);
   });
 });
 
-describe("useLiveDraftState -- reset", () => {
-  it("wipes every pick and restarts at pick 1, keeping the current config.pickSlot", () => {
-    setLiveDraftState(addPick(addPick(createEmptyDraftState(5), "player-a", 5), "player-b", 6));
-
-    const { result } = renderHook(() => useLiveDraftState(config(5)));
-    expect(result.current.state.picks).toHaveLength(2);
+describe("useLiveDraftSessions -- startNewSession / switchToSession / deleteSession", () => {
+  it("startNewSession creates a fresh empty session and switches to it, keeping the old session's picks intact", () => {
+    const { result } = renderHook(() => useLiveDraftSessions(config(5)));
 
     act(() => {
-      result.current.reset();
+      result.current.markDrafted("player-a", 5);
+    });
+    const firstSessionId = result.current.activeSession.id;
+    expect(result.current.activeSession.state.picks).toHaveLength(1);
+
+    act(() => {
+      result.current.startNewSession();
     });
 
-    expect(result.current.state).toEqual(createEmptyDraftState(5));
-    expect(getLiveDraftState(5)).toEqual(createEmptyDraftState(5));
+    expect(result.current.sessions).toHaveLength(2);
+    expect(result.current.activeSession.id).not.toBe(firstSessionId);
+    expect(result.current.activeSession.state.picks).toHaveLength(0);
+
+    const firstSession = result.current.sessions.find((s) => s.id === firstSessionId);
+    expect(firstSession?.state.picks).toHaveLength(1);
+  });
+
+  it("switchToSession makes the given session active again, fully re-enterable (more picks can still be added)", () => {
+    const { result } = renderHook(() => useLiveDraftSessions(config(5)));
+
+    act(() => {
+      result.current.markDrafted("player-a", 5);
+    });
+    const firstSessionId = result.current.activeSession.id;
+
+    act(() => {
+      result.current.startNewSession();
+    });
+    expect(result.current.activeSession.id).not.toBe(firstSessionId);
+
+    act(() => {
+      result.current.switchToSession(firstSessionId);
+    });
+    expect(result.current.activeSession.id).toBe(firstSessionId);
+
+    act(() => {
+      result.current.markDrafted("player-b", 6);
+    });
+    expect(result.current.activeSession.state.picks).toHaveLength(2);
+  });
+
+  it("switchToSession is a no-op for an id that doesn't exist", () => {
+    const { result } = renderHook(() => useLiveDraftSessions(config(5)));
+    const activeId = result.current.activeSession.id;
+
+    act(() => {
+      result.current.switchToSession("does-not-exist");
+    });
+
+    expect(result.current.activeSession.id).toBe(activeId);
+  });
+
+  it("deleteSession removes a session and, if it was active, switches to the next-newest remaining one", () => {
+    const { result } = renderHook(() => useLiveDraftSessions(config(5)));
+    const firstSessionId = result.current.activeSession.id;
+
+    act(() => {
+      result.current.startNewSession();
+    });
+    const secondSessionId = result.current.activeSession.id;
+    expect(result.current.sessions).toHaveLength(2);
+
+    act(() => {
+      result.current.deleteSession(secondSessionId);
+    });
+
+    expect(result.current.sessions).toHaveLength(1);
+    expect(result.current.activeSession.id).toBe(firstSessionId);
+  });
+
+  it("deleting the only session leaves a fresh empty one in its place -- Live Draft always has an active session to show", () => {
+    const { result } = renderHook(() => useLiveDraftSessions(config(5)));
+    const onlySessionId = result.current.activeSession.id;
+
+    act(() => {
+      result.current.deleteSession(onlySessionId);
+    });
+
+    expect(result.current.sessions).toHaveLength(1);
+    expect(result.current.activeSession.id).not.toBe(onlySessionId);
+    expect(result.current.activeSession.state.picks).toHaveLength(0);
   });
 });
 
-describe("useLiveDraftState -- complete", () => {
+describe("useLiveDraftSessions -- complete", () => {
   // Live Draft previously had no end condition at all -- these cover the
-  // new one, including that it's a derived flag (recomputed from
-  // config.rounds every render), not a one-way latch set once and kept.
+  // new one, computed against the ACTIVE session's own frozen
+  // teamCount/rounds (not necessarily today's live config.rounds -- see
+  // the sync-lock tests above), and still a derived flag (recomputed every
+  // render from the active session's picks), not a one-way latch set once
+  // and kept.
   it("is false with no picks", () => {
-    const { result } = renderHook(() => useLiveDraftState(config(1, 2)));
+    const { result } = renderHook(() => useLiveDraftSessions(config(1, 2)));
     expect(result.current.complete).toBe(false);
   });
 
   it("becomes true once teamCount * rounds picks exist", () => {
-    const { result } = renderHook(() => useLiveDraftState(config(1, 1))); // 1 round, teamCount 12
+    const { result } = renderHook(() => useLiveDraftSessions(config(1, 1))); // 1 round, teamCount 12
 
     act(() => {
       for (let slot = 1; slot <= 12; slot++) {
@@ -256,7 +363,7 @@ describe("useLiveDraftState -- complete", () => {
   });
 
   it("undo from a complete state goes back to incomplete", () => {
-    const { result } = renderHook(() => useLiveDraftState(config(1, 1)));
+    const { result } = renderHook(() => useLiveDraftSessions(config(1, 1)));
 
     act(() => {
       for (let slot = 1; slot <= 12; slot++) {
@@ -272,10 +379,11 @@ describe("useLiveDraftState -- complete", () => {
     expect(result.current.complete).toBe(false);
   });
 
-  it("raising config.rounds un-sticks an already-complete draft", () => {
-    const { result, rerender } = renderHook(({ rounds }: { rounds: number }) => useLiveDraftState(config(1, rounds)), {
-      initialProps: { rounds: 1 },
-    });
+  it("raising config.rounds does NOT un-stick an already-complete session -- rounds is frozen per-session once it has picks (see LiveDraftSession's doc comment)", () => {
+    const { result, rerender } = renderHook(
+      ({ rounds }: { rounds: number }) => useLiveDraftSessions(config(1, rounds)),
+      { initialProps: { rounds: 1 } },
+    );
 
     act(() => {
       for (let slot = 1; slot <= 12; slot++) {
@@ -286,6 +394,7 @@ describe("useLiveDraftState -- complete", () => {
 
     rerender({ rounds: 2 });
 
-    expect(result.current.complete).toBe(false);
+    expect(result.current.complete).toBe(true);
+    expect(result.current.activeSession.rounds).toBe(1);
   });
 });

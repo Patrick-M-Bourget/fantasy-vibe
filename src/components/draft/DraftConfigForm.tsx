@@ -14,7 +14,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useDraftConfig } from "@/lib/draftConfig";
-import { hasLiveDraftPicks } from "@/lib/draftState";
+import { hasActiveLiveDraftPicks } from "@/lib/draftState";
+import { formatTimestamp } from "@/lib/utils";
 import {
   getCachedSleeperPlayerStatus,
   getSleeperPlayerCache,
@@ -66,12 +67,6 @@ const metaModules = import.meta.glob("../../data/meta.json", { eager: true }) as
 >;
 const generatedMeta: RefreshDataMeta | null = Object.values(metaModules)[0]?.default ?? null;
 
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString();
-}
-
 export function DraftConfigForm() {
   const [config, setConfig] = useDraftConfig();
   // FR2.5: teamCount/pickSlot lock as soon as the live draft has picks --
@@ -79,7 +74,7 @@ export function DraftConfigForm() {
   // so far. scoringType stays editable always. Read once per mount, same as
   // hasSavedDraftConfig's usage elsewhere -- this form isn't mounted while a
   // live draft is actively adding picks on another page.
-  const liveDraftLocked = hasLiveDraftPicks();
+  const liveDraftLocked = hasActiveLiveDraftPicks();
   const [rosterOpen, setRosterOpen] = useState(false);
   const [sleeperCache, setSleeperCache] = useState<SleeperPlayerCache | null>(() =>
     getCachedSleeperPlayerStatus(),

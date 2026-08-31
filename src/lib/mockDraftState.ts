@@ -88,7 +88,7 @@ export interface MockDraftStateActions {
 
 /**
  * React hook wrapping the pure functions above + localStorage persistence.
- * Deliberately much simpler than `useLiveDraftState`: no config-sync effect,
+ * Deliberately much simpler than `useLiveDraftSessions`: no config-sync effect,
  * because there's nothing to keep in sync -- see `startRun`'s doc comment.
  */
 export function useMockDraftState(): MockDraftStateActions {

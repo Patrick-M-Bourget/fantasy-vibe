@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import type { DraftConfig, DraftPick, DraftState } from "@/lib/types";
+import type { DraftConfig, DraftPick, DraftState, LiveDraftSession } from "@/lib/types";
+import { formatTimestamp } from "@/lib/utils";
 
 /**
- * `DraftState` persistence for the Live Draft Copilot (FR2.1/FR2.2/FR2.5).
- * Mock Draft (Phase 3) gets its own independent `mockDraftState` key -- see
- * IMPLEMENTATION_PLAN.md's data model section and `.agent/instructions.md`'s
- * Persistence rules: starting a mock draft must never touch this key.
+ * `LiveDraftSession[]` persistence for the Live Draft Copilot (FR2.1/FR2.2/
+ * FR2.5) -- Live Draft supports multiple independently-resumable named
+ * drafts (see `LiveDraftSession`'s own doc comment), unlike Mock Draft's
+ * single disposable `mockDraftState` run (its own key, untouched here --
+ * see IMPLEMENTATION_PLAN.md's data model section and
+ * `.agent/instructions.md`'s Persistence rules).
  */
-const LIVE_DRAFT_STATE_KEY = "liveDraftState";
+const LIVE_DRAFT_SESSIONS_KEY = "liveDraftSessions";
+/** Pre-multi-session shape (a single `DraftState`, no sessions) -- migrated into a one-session list the first time this module reads storage after upgrading, then removed. */
+const LEGACY_LIVE_DRAFT_STATE_KEY = "liveDraftState";
 
 export function createEmptyDraftState(pickSlot: number): DraftState {
   return { pickSlot, picks: [], currentPick: 1 };
@@ -23,38 +28,116 @@ export function isDraftPick(value: unknown): value is DraftPick {
   );
 }
 
-function readRawState(): DraftState | null {
+function isLiveDraftSession(value: unknown): value is LiveDraftSession {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Partial<LiveDraftSession>;
+  const state = v.state as Partial<DraftState> | undefined;
+  return (
+    typeof v.id === "string" &&
+    typeof v.name === "string" &&
+    typeof v.createdAt === "string" &&
+    typeof v.teamCount === "number" &&
+    typeof v.rounds === "number" &&
+    typeof state === "object" &&
+    state !== null &&
+    typeof state.pickSlot === "number" &&
+    typeof state.currentPick === "number" &&
+    Array.isArray(state.picks) &&
+    state.picks.every(isDraftPick)
+  );
+}
+
+/** A fresh, empty, independently-named session -- `name`/`createdAt` from "now," `teamCount`/`rounds`/`pickSlot` from the live `DraftConfig` at creation time (and still syncable to it until this session's first pick -- see `LiveDraftSession`'s doc comment). */
+export function createLiveDraftSession(config: DraftConfig): LiveDraftSession {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    name: formatTimestamp(now),
+    createdAt: now,
+    teamCount: config.teamCount,
+    rounds: config.rounds,
+    state: createEmptyDraftState(config.pickSlot),
+  };
+}
+
+interface LiveDraftSessionsData {
+  sessions: LiveDraftSession[];
+  activeSessionId: string | null;
+}
+
+/**
+ * One-time migration from the pre-multi-session shape: wraps whatever
+ * `liveDraftState` held into a single named session, then removes that key
+ * so this never runs again. `teamCount`/`rounds` weren't recorded back
+ * then, so `fallbackConfig` (the live `DraftConfig` at migration time) is
+ * the best available guess for what that in-progress draft was actually
+ * using. Returns `null` if there was nothing valid to migrate (a genuinely
+ * new install, or already migrated).
+ */
+function migrateLegacyLiveDraftState(fallbackConfig: DraftConfig): LiveDraftSession | null {
   let raw: string | null;
   try {
-    raw = localStorage.getItem(LIVE_DRAFT_STATE_KEY);
+    raw = localStorage.getItem(LEGACY_LIVE_DRAFT_STATE_KEY);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+
+  let migrated: LiveDraftSession | null = null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DraftState>;
+    if (
+      typeof parsed.pickSlot === "number" &&
+      typeof parsed.currentPick === "number" &&
+      Array.isArray(parsed.picks) &&
+      parsed.picks.every(isDraftPick)
+    ) {
+      const now = new Date().toISOString();
+      migrated = {
+        id: crypto.randomUUID(),
+        name: formatTimestamp(now),
+        createdAt: now,
+        teamCount: fallbackConfig.teamCount,
+        rounds: fallbackConfig.rounds,
+        state: { pickSlot: parsed.pickSlot, picks: parsed.picks, currentPick: parsed.currentPick },
+      };
+    }
+  } catch {
+    // malformed -- nothing to migrate, fall through to removing the key anyway
+  }
+
+  try {
+    localStorage.removeItem(LEGACY_LIVE_DRAFT_STATE_KEY);
+  } catch {
+    // best-effort cleanup only -- not finding a valid migration is the
+    // important outcome above; failing to delete a leftover key isn't fatal.
+  }
+  return migrated;
+}
+
+function readPersisted(): LiveDraftSessionsData | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(LIVE_DRAFT_SESSIONS_KEY);
   } catch {
     return null;
   }
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<DraftState>;
-    if (
-      typeof parsed.pickSlot !== "number" ||
-      typeof parsed.currentPick !== "number" ||
-      !Array.isArray(parsed.picks) ||
-      !parsed.picks.every(isDraftPick)
-    ) {
-      return null;
-    }
-    return { pickSlot: parsed.pickSlot, picks: parsed.picks, currentPick: parsed.currentPick };
+    const parsed = JSON.parse(raw) as Partial<LiveDraftSessionsData>;
+    if (!Array.isArray(parsed.sessions) || !parsed.sessions.every(isLiveDraftSession)) return null;
+    return {
+      sessions: parsed.sessions,
+      activeSessionId: typeof parsed.activeSessionId === "string" ? parsed.activeSessionId : null,
+    };
   } catch {
     return null;
   }
 }
 
-/** Reads the persisted `liveDraftState`, falling back to an empty state seeded from `fallbackPickSlot`. */
-export function getLiveDraftState(fallbackPickSlot: number): DraftState {
-  return readRawState() ?? createEmptyDraftState(fallbackPickSlot);
-}
-
-export function setLiveDraftState(state: DraftState): void {
+function writePersisted(data: LiveDraftSessionsData): void {
   try {
-    localStorage.setItem(LIVE_DRAFT_STATE_KEY, JSON.stringify(state));
+    localStorage.setItem(LIVE_DRAFT_SESSIONS_KEY, JSON.stringify(data));
   } catch {
     // localStorage unavailable/full -- degrade to in-memory-only for this
     // session, same as draftConfig.ts / sleeper.ts.
@@ -62,12 +145,40 @@ export function setLiveDraftState(state: DraftState): void {
 }
 
 /**
- * Whether `liveDraftState` currently has any picks -- the single source of
- * truth `DraftConfigForm` reads to lock `teamCount`/`pickSlot` (FR2.5).
+ * Reads persisted live-draft sessions, migrating the legacy single-draft
+ * shape once if found, and auto-creating a first empty session if there's
+ * genuinely nothing yet (a brand-new install) -- Live Draft always has an
+ * active session to show, the same guarantee `createEmptyDraftState`'s
+ * fallback gave before sessions existed.
  */
-export function hasLiveDraftPicks(): boolean {
-  const state = readRawState();
-  return state !== null && state.picks.length > 0;
+export function getLiveDraftSessions(config: DraftConfig): LiveDraftSessionsData {
+  const existing = readPersisted();
+  if (existing) return existing;
+
+  const migrated = migrateLegacyLiveDraftState(config);
+  const initialSession = migrated ?? createLiveDraftSession(config);
+  const data: LiveDraftSessionsData = { sessions: [initialSession], activeSessionId: initialSession.id };
+  writePersisted(data);
+  return data;
+}
+
+export function setLiveDraftSessions(data: LiveDraftSessionsData): void {
+  writePersisted(data);
+}
+
+/**
+ * Whether the CURRENTLY ACTIVE session has any picks -- what
+ * `DraftConfigForm` reads to lock `teamCount`/`pickSlot` (FR2.5). A
+ * *different*, non-active session having picks doesn't lock anything --
+ * switching to (or starting) an empty session un-locks Config again, since
+ * locking exists to protect whichever draft you're actively adding picks
+ * to, not every draft you've ever saved.
+ */
+export function hasActiveLiveDraftPicks(): boolean {
+  const data = readPersisted();
+  if (!data) return false;
+  const active = data.sessions.find((s) => s.id === data.activeSessionId);
+  return !!active && active.state.picks.length > 0;
 }
 
 /**
@@ -124,73 +235,166 @@ export function isDraftComplete(picks: DraftPick[], teamCount: number, rounds: n
   return picks.length >= teamCount * rounds;
 }
 
-export interface LiveDraftStateActions {
-  state: DraftState;
-  /** FR2.1: mark any player as drafted by any team -- always allowed regardless of whose turn it is. */
-  markDrafted: (playerId: string, teamSlot: number) => void;
-  /** FR2.2: pop the most recent pick. */
-  undo: () => void;
-  /** Wipes every pick and restarts at pick 1 -- for restarting a draft from scratch. */
-  reset: () => void;
-  yourTeamSlot: number;
-  /** Derived from `picks` filtered to `teamSlot === yourTeamSlot`, not separately tracked state. */
-  yourRoster: string[];
+export interface LiveDraftSessionsActions {
+  /** Newest-first, for the session switcher. */
+  sessions: LiveDraftSession[];
+  activeSession: LiveDraftSession;
+  /** No-op if `id` isn't a session that actually exists. */
+  switchToSession: (id: string) => void;
   /**
-   * `isDraftComplete` against `config.rounds` -- Live Draft previously had no
-   * end condition at all. Still editable via `undo`/a larger `rounds` value,
-   * so this is a derived flag, not a one-way latch.
+   * Creates a new, empty, independently-named session and switches to it.
+   * Previous sessions are kept, not overwritten -- this is what replaces
+   * the old single-draft `reset()`, which used to wipe your only draft's
+   * picks with no way back. Starting fresh no longer costs you anything.
    */
+  startNewSession: () => void;
+  /**
+   * Permanently removes one session. Deleting the active one switches to
+   * the next-newest remaining session, or creates a fresh empty one if
+   * none remain -- Live Draft always has an active session to show.
+   */
+  deleteSession: (id: string) => void;
+  /** FR2.1: mark any player as drafted by any team -- always allowed regardless of whose turn it is. Applies to the ACTIVE session. */
+  markDrafted: (playerId: string, teamSlot: number) => void;
+  /** FR2.2: pop the most recent pick from the ACTIVE session. */
+  undo: () => void;
+  yourTeamSlot: number;
+  /** Derived from the active session's `picks` filtered to `teamSlot === yourTeamSlot`, not separately tracked state. */
+  yourRoster: string[];
+  /** `isDraftComplete` against the active session's own frozen `teamCount`/`rounds` (not necessarily today's live Config -- see `LiveDraftSession`'s doc comment). Still editable via `undo`/a larger `rounds` value, so this is a derived flag, not a one-way latch. */
   complete: boolean;
 }
 
 /**
  * React hook wrapping the pure functions above + localStorage persistence,
- * matching `draftConfig.ts`'s `useDraftConfig` pattern. `config.pickSlot`
- * seeds `DraftState.pickSlot` on first load and stays synced to it while no
- * picks exist -- once `liveDraftState` has picks, `DraftConfigForm` blocks
- * editing `pickSlot` entirely (FR2.5), so the sync becomes a no-op by then.
+ * matching `draftConfig.ts`'s `useDraftConfig` pattern -- now over a *list*
+ * of sessions instead of one global draft. `config.pickSlot`/`teamCount`/
+ * `rounds` seed a fresh session on creation and stay synced to it while it
+ * has no picks yet -- once the ACTIVE session has picks, `DraftConfigForm`
+ * blocks editing `teamCount`/`pickSlot` entirely (FR2.5), so the sync
+ * becomes a no-op by then, same as before sessions existed (just now scoped
+ * to whichever session is active, not the one global draft).
  */
-export function useLiveDraftState(config: DraftConfig): LiveDraftStateActions {
-  const [state, setState] = useState<DraftState>(() => getLiveDraftState(config.pickSlot));
+export function useLiveDraftSessions(config: DraftConfig): LiveDraftSessionsActions {
+  const [data, setData] = useState<LiveDraftSessionsData>(() => getLiveDraftSessions(config));
 
   // FR2.5: auto-save to localStorage on every change. A plain effect writing
   // to an external system (not a setState-in-effect), so it runs after every
-  // render where `state` changed, covering markDrafted/undo/the pickSlot sync
-  // below in one place.
+  // render where `data` changed, covering markDrafted/undo/the sync below in
+  // one place.
   useEffect(() => {
-    setLiveDraftState(state);
-  }, [state]);
+    setLiveDraftSessions(data);
+  }, [data]);
 
-  // Keeps DraftState.pickSlot synced to DraftConfig.pickSlot while no picks
-  // exist yet -- compared directly against `state.pickSlot` every render
-  // (not "did config.pickSlot change since last render"), so this also
-  // catches the case where Config was edited on a *different page* (Config
-  // and Live Draft are different routes -- this hook fully unmounts while
-  // on /config) and this component then mounts fresh, loading whatever
-  // pickSlot happened to already be in localStorage from an earlier empty
-  // session. A "did the prop change" comparison initialized from the
-  // current config would miss that entirely, since on a fresh mount it
-  // trivially matches the current config from the start -- the bug this
-  // replaces. Adjusted during render, not a setState-in-effect.
-  if (state.picks.length === 0 && state.pickSlot !== config.pickSlot) {
-    setState((prev) => ({ ...prev, pickSlot: config.pickSlot }));
+  const activeSession =
+    data.sessions.find((s) => s.id === data.activeSessionId) ?? data.sessions[0];
+
+  // Keeps the ACTIVE session's teamCount/rounds/pickSlot synced to the live
+  // DraftConfig while it still has zero picks -- compared directly every
+  // render (not "did config change since last render"), so this also
+  // catches Config being edited on a *different page* (Config and Live
+  // Draft are different routes -- this hook fully unmounts while on
+  // /config) and this component then mounting fresh. A "did the prop
+  // change" comparison initialized from the current config would miss that
+  // entirely, since on a fresh mount it trivially matches the current
+  // config from the start -- the exact bug this pattern already fixed once
+  // for pickSlot alone, before sessions existed. Adjusted during render,
+  // not a setState-in-effect.
+  if (
+    activeSession.state.picks.length === 0 &&
+    (activeSession.teamCount !== config.teamCount ||
+      activeSession.rounds !== config.rounds ||
+      activeSession.state.pickSlot !== config.pickSlot)
+  ) {
+    const syncedSessionId = activeSession.id;
+    setData((prev) => ({
+      ...prev,
+      sessions: prev.sessions.map((s) =>
+        s.id === syncedSessionId
+          ? {
+              ...s,
+              teamCount: config.teamCount,
+              rounds: config.rounds,
+              state: { ...s.state, pickSlot: config.pickSlot },
+            }
+          : s,
+      ),
+    }));
   }
 
-  const markDrafted = useCallback((playerId: string, teamSlot: number) => {
-    setState((prev) => addPick(prev, playerId, teamSlot));
-  }, []);
+  const updateActiveSession = useCallback(
+    (updater: (session: LiveDraftSession) => LiveDraftSession) => {
+      setData((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) => (s.id === prev.activeSessionId ? updater(s) : s)),
+      }));
+    },
+    [],
+  );
+
+  const markDrafted = useCallback(
+    (playerId: string, teamSlot: number) => {
+      updateActiveSession((session) => ({
+        ...session,
+        state: addPick(session.state, playerId, teamSlot),
+      }));
+    },
+    [updateActiveSession],
+  );
 
   const undo = useCallback(() => {
-    setState((prev) => undoLastPick(prev));
+    updateActiveSession((session) => ({ ...session, state: undoLastPick(session.state) }));
+  }, [updateActiveSession]);
+
+  const switchToSession = useCallback((id: string) => {
+    setData((prev) =>
+      prev.sessions.some((s) => s.id === id) ? { ...prev, activeSessionId: id } : prev,
+    );
   }, []);
 
-  const reset = useCallback(() => {
-    setState(createEmptyDraftState(config.pickSlot));
-  }, [config.pickSlot]);
+  const startNewSession = useCallback(() => {
+    setData((prev) => {
+      const next = createLiveDraftSession(config);
+      return { sessions: [...prev.sessions, next], activeSessionId: next.id };
+    });
+  }, [config]);
 
-  const yourTeamSlot = state.pickSlot;
-  const yourRoster = rosterIdsForTeamSlot(state.picks, yourTeamSlot);
-  const complete = isDraftComplete(state.picks, config.teamCount, config.rounds);
+  const deleteSession = useCallback(
+    (id: string) => {
+      setData((prev) => {
+        const remaining = prev.sessions.filter((s) => s.id !== id);
+        if (remaining.length === 0) {
+          const next = createLiveDraftSession(config);
+          return { sessions: [next], activeSessionId: next.id };
+        }
+        const activeSessionId =
+          prev.activeSessionId === id
+            ? [...remaining].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0].id
+            : prev.activeSessionId;
+        return { sessions: remaining, activeSessionId };
+      });
+    },
+    [config],
+  );
 
-  return { state, markDrafted, undo, reset, yourTeamSlot, yourRoster, complete };
+  const yourTeamSlot = activeSession.state.pickSlot;
+  const yourRoster = rosterIdsForTeamSlot(activeSession.state.picks, yourTeamSlot);
+  const complete = isDraftComplete(
+    activeSession.state.picks,
+    activeSession.teamCount,
+    activeSession.rounds,
+  );
+
+  return {
+    sessions: [...data.sessions].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    activeSession,
+    switchToSession,
+    startNewSession,
+    deleteSession,
+    markDrafted,
+    undo,
+    yourTeamSlot,
+    yourRoster,
+    complete,
+  };
 }

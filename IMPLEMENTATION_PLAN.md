@@ -65,10 +65,10 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 ## Phase 2 — Live Draft Copilot — done
 
 - **FR2.1** Manual pick tracking: search-and-mark any player as drafted by anyone (via `PlayerBoard`'s `onSelect`), works with any real-world draft platform. Marking appends a `DraftPick` to `DraftState.picks`.
-- **FR2.2** Undo: a visible "undo last pick" action pops the most recent `DraftPick`. A discreet icon button next to it (`useLiveDraftState`'s `reset`) restarts the draft from scratch -- wipes every pick, back to pick 1 -- gated behind an `AlertDialog` confirm step since it's destructive and, unlike undo, not a single step you can walk back.
+- **FR2.2** Undo: a visible "undo last pick" action pops the most recent `DraftPick`. (Originally a discreet "reset" icon button next to it wiped every pick back to pick 1, destructively, with no way back. Phase 3.13 replaced that with named, multi-session support -- starting a new draft no longer costs you the old one -- see that phase entry.)
 - **FR2.3** Two-column layout: `PlayerBoard` (available players, shrinks as picks are made) on the left; `RosterPanel` + `RecommendationPanel` stacked in a right sidebar. Inherits `PlayerRow`'s injury badge from FR1.4 automatically since it's the same shared component.
 - **FR2.4** Recommendations: "best value available" and "best value at a position you still need" (using Phase 1's roster construction) — this valuation function is the single implementation Phase 3's AI opponents also call (see FR3.1), not a parallel one. (Phase 3.12 added optional personal preferences on top -- exclude QB/DST, a kicker round threshold -- applied only to your own panel, never to Phase 3's bots; see that phase entry.)
-- **FR2.5** Persistence: `liveDraftState` auto-saves to `localStorage` on every change, restores on reload. `DraftConfig`'s team count/pick slot lock as soon as `picks` is non-empty.
+- **FR2.5** Persistence: auto-saves to `localStorage` on every change, restores on reload. `DraftConfig`'s team count/pick slot lock as soon as the active draft has picks. (Originally a single `liveDraftState` entry; Phase 3.13 replaced it with `liveDraftSessions`, a list of independently-resumable named drafts, migrating any pre-existing `liveDraftState` automatically -- see that phase entry.)
 
 ## Phase 2.5 — UI/UX Polish — done
 
@@ -163,7 +163,7 @@ Sheet's tier ordering/valueScore are untouched by any of this.
   - **Setup**: shared `DraftConfig`'s team count/scoring shown read-only (with a link to Config to change them); pick slot is the one per-run override, defaulting to `config.pickSlot` but never written back to it.
   - **In-progress**: an always-visible pick log (`1.03  (you)  -> CeeDee Lamb`, built from `state.picks`), plus -- only on your turn -- `PlayerBoard` and `RecommendationPanel` inline for you to pick from. Off your turn, only the log and your roster show; there's no separate "paused" visual state to build, since the board/recommendations simply aren't rendered until `isYourTurn`.
   - **Finished**: your full `RosterPanel`, plus a round-by-round table for every team built directly from `state.picks` (never a parallel data structure) -- rows are rounds, columns are team slots, `overflow-x-auto` for team counts wide enough to need it.
-- **FR3.3** `src/lib/mockDraftState.ts` -- its own `mockDraftState` localStorage key, fully independent of `liveDraftState`. Deliberately simpler than `useLiveDraftState`: `state` is `null` until an explicit `startRun(pickSlot)` call, never auto-synced from `DraftConfig.pickSlot` the way Live Draft's is -- Mock Draft's pick-slot is a genuine **per-run** choice (PRD.md: "practicing from slot 1 one run and slot 12 the next is the actual point of a mock simulator"). This sidesteps the remount-sync bug class documented in `.agent/memory/lessons.md` entirely, rather than needing to apply its fix: there's no continuous "keep two sources in sync" step to get wrong when the pick-slot is only ever set by one explicit user action. Draft ends when `isMockDraftComplete` (`picks.length >= teamCount × totalRosterSize(rosterSlots)`) -- reuses `addPick`/`isDraftPick` from `draftState.ts` rather than duplicating them.
+- **FR3.3** `src/lib/mockDraftState.ts` -- its own `mockDraftState` localStorage key, fully independent of Live Draft's `liveDraftSessions`. Deliberately simpler than `useLiveDraftSessions`: `state` is `null` until an explicit `startRun(pickSlot)` call, never auto-synced from `DraftConfig.pickSlot` the way Live Draft's is -- Mock Draft's pick-slot is a genuine **per-run** choice (PRD.md: "practicing from slot 1 one run and slot 12 the next is the actual point of a mock simulator"). This sidesteps the remount-sync bug class documented in `.agent/memory/lessons.md` entirely, rather than needing to apply its fix: there's no continuous "keep two sources in sync" step to get wrong when the pick-slot is only ever set by one explicit user action. Draft ends when `isMockDraftComplete` (`picks.length >= teamCount × totalRosterSize(rosterSlots)`) -- reuses `addPick`/`isDraftPick` from `draftState.ts` rather than duplicating them.
 
 Independently reviewed by a second agent pass: verified `tsc`/`eslint`/`vitest` clean, ran full end-to-end simulated mock drafts (8/12/14-team configs, multiple pick slots) against the real ranked player data outside of React to check for crashes, duplicate picks, non-termination, and DST/K being taken abnormally early by any bot roster. That pass caught a real bug the first stress test's checks were too coarse to see (aggregate roster _size_ was always correct; individual slot _fill_ wasn't): `pickCandidates`' `bestValue`/next-best-available candidates are position-blind, and in an ~800-player pool they're essentially never a DST/K, so a bot could spend its very last picks on redundant skill players and finish with an empty DST or K slot. Fixed with `openRequiredSlots` (reuses `bucketRoster` from `RosterPanel`) -- once a bot's remaining picks equal or are fewer than its remaining required named/FLEX slots, there's no slack left for a luxury pick, so the candidate pool collapses to `[bestAtNeed]` only; everywhere else the normal weighted-random behavior is untouched. Re-verified independently afterward: 60 full simulated drafts (20 each at 8/12/14-team) with per-slot fill checks (not just roster size) -- zero shortfalls.
 
@@ -601,6 +601,93 @@ decisions confirmed with the user before implementing:
   tests, `tsc -b` and `eslint` clean (same pre-existing warning category
   only).
 
+## Phase 3.13 — Multiple named live drafts (session switcher) — done
+
+User request: "there's currently no function to reset live draft. we should
+store the results, but enable multiple live drafts. name the draft by date
+and time." The old `reset()` destructively wiped Live Draft's single stored
+draft with no way back -- the actual gap wasn't "add an undo for reset," it
+was that Live Draft only ever supported one draft at a time, so starting
+fresh always meant losing the last one. Asked two clarifying questions
+before implementing:
+
+- **Where to switch between saved drafts: a switcher inside the Live Draft
+  page itself** (not a separate page/route) -- kept the whole feature on
+  the one page it belongs to.
+- **Once you start a new draft, can you go back and add picks to an older
+  one: yes, fully re-enterable** -- not permanently read-only once you
+  move on. This is what makes it a real replacement for `reset()`, not
+  just a rename of it.
+
+- **`types.ts`:** new `LiveDraftSession { id, name, createdAt, teamCount,
+  rounds, state: DraftState }` -- one saved draft. `name` is
+  auto-generated from `createdAt` via the new shared `formatTimestamp`
+  (`utils.ts`, also now used by Config's data-freshness display -- was
+  previously duplicated locally there). `teamCount`/`rounds` are frozen on
+  the session once it has its first pick, deliberately **not** read live
+  from `DraftConfig` the way `scoringType`/`rosterSlots`/
+  `recommendationSettings` still are: those only affect ranking/display and
+  are safe to always show fresh, but `teamCount`/`rounds` determine
+  snake-order pick attribution and completion for that specific draft.
+  Sessions now realistically can represent different leagues (a 10-team and
+  a 12-team league both being tracked isn't unusual) -- without freezing,
+  switching to an older session after changing Config for a *different*
+  league would silently misattribute or miscount that older draft's own
+  picks. While a session still has zero picks, `teamCount`/`rounds`/
+  `pickSlot` stay synced to live `DraftConfig`, same "syncable pre-pick,
+  locked after" rule `pickSlot` alone already had before sessions existed.
+- **`draftState.ts`:** replaced the single-draft `liveDraftState` key +
+  `useLiveDraftState` hook with `liveDraftSessions` (a `{ sessions,
+  activeSessionId }` list) + `useLiveDraftSessions`. One-time
+  `migrateLegacyLiveDraftState`: wraps whatever was in the old
+  `liveDraftState` key into a single named session (using the live
+  `DraftConfig` as the best-available guess for that in-progress draft's
+  `teamCount`/`rounds`, since the old shape never recorded them), then
+  deletes the legacy key so migration only ever runs once. Exposes
+  `startNewSession` (creates + switches to a fresh empty session, keeping
+  every prior session intact -- this is what replaces `reset()`),
+  `switchToSession`, and `deleteSession` (removing the active session
+  switches to the next-newest remaining one, or creates a fresh empty one
+  if none remain -- Live Draft always has an active session to show).
+  `hasActiveLiveDraftPicks` (renamed from `hasLiveDraftPicks`) now checks
+  only the *active* session -- a different, non-active session having picks
+  doesn't lock Config, since the lock exists to protect whichever draft
+  you're actively adding to.
+- **`LiveDraftPage.tsx` / `LiveDraftBoard.tsx`:** toolbar gained a session
+  switcher (`Select` of session names, newest first, showing each session's
+  `name`) + "New draft" button (no confirmation -- old sessions are never
+  lost) + a "Delete this draft" icon button gated behind an `AlertDialog`
+  confirmation (deletion IS destructive, unlike starting a new draft). The
+  old Reset button/confirmation dialog is fully removed. `LiveDraftBoard`
+  computes an `effectiveConfig` (`useMemo`) merging live `config` with the
+  active session's frozen `teamCount`/`rounds`/`pickSlot`, and every
+  internal reference that used to read `config.X` directly now reads
+  `effectiveConfig.X` (rankings, recommendations, roster summary, pick
+  log) -- verified via grep that no direct `config.` reference remains in
+  the file.
+- **Verified**: `draftState.test.ts` rewritten against the new
+  `LiveDraftSession`/`useLiveDraftSessions` API (migration, session
+  auto-creation, `hasActiveLiveDraftPicks` scoped to the active session
+  only, the teamCount/rounds/pickSlot sync-while-empty regression covering
+  all three frozen fields now instead of just `pickSlot`, `startNewSession`/
+  `switchToSession`/`deleteSession`, and that raising `config.rounds` no
+  longer un-sticks an already-complete session now that `rounds` is frozen
+  per-session -- a deliberate behavior change from the old always-live
+  `config.rounds` read). 169/169 tests, `tsc -b` and `eslint` clean (same
+  pre-existing warning category only). Live-verified in the running dev
+  server via two Playwright scripts: (1) session switcher renders, marking
+  a pick advances the active session, "New draft" creates and switches to
+  an empty session while the prior one's pick is preserved and reachable
+  again via the switcher (fully re-enterable), delete-with-confirmation
+  removes a session and falls back to the next-newest; (2) a pre-existing
+  legacy `liveDraftState` entry migrates into a single session with its
+  picks/pickSlot/currentPick intact and the legacy key removed, and the
+  teamCount-freezing scenario end to end: Config's team-count field is
+  disabled while the active session has picks, changing team count after
+  switching to an empty session only affects that new session, and
+  switching back to the original session shows it never moved off its own
+  original team count.
+
 ## Data model (shared across phases)
 
 ```
@@ -608,14 +695,15 @@ DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,D
 Player { id, name, team, position, byeWeek, injuryStatus, adpRank, adpValue, pointsPerGame, projectedPoints, vorp, valueScore, tier }
 DraftPick { pickNumber, teamSlot, playerId }
 DraftState { pickSlot, picks: DraftPick[], currentPick: number }
+LiveDraftSession { id, name, createdAt, teamCount, rounds, state: DraftState }  -- one saved Live Draft; see Phase 3.13
 PlayerNotes: Record<sleeperPlayerId, string>  -- localStorage.playerNotes, independent of the above (see Phase 3.10)
 ```
 
 - `DraftConfig.pickSlot` is your **real** draft position — set once in Config, used by Live Draft's snake-order math ("which picks are mine").
-- `DraftState.pickSlot` (present on both `liveDraftState` and `mockDraftState`) is what the snake-order math actually reads at runtime. Live Draft initializes it from `DraftConfig.pickSlot` and keeps it in sync. Mock Draft initializes it from `DraftConfig.pickSlot` too, **but each new mock run lets you override it** without writing back to `DraftConfig`.
+- `DraftState.pickSlot` is what the snake-order math actually reads at runtime. Each Live Draft `LiveDraftSession` initializes it from `DraftConfig.pickSlot` and keeps it (and `teamCount`/`rounds`) in sync **only while that session has no picks yet** -- see Phase 3.13. Mock Draft's single `mockDraftState` initializes it from `DraftConfig.pickSlot` too, **but each new mock run lets you override it** without writing back to `DraftConfig`.
 - `picks` is an **ordered array**, not a map — order is required for the round-by-round summary and is what makes undo trivial (pop the last entry). "Your roster" and "which team drafted whom" are both derived views over `picks`, not separately tracked state.
-- Live Draft and Mock Draft are two **independent** `DraftState` instances with separate `localStorage` keys (`liveDraftState`, `mockDraftState`).
-- `DraftConfig.teamCount` and `DraftConfig.pickSlot` are **locked while `liveDraftState` has picks**. `scoringType` stays editable anytime. Mock Draft has no such lock.
+- Live Draft and Mock Draft use separate `localStorage` keys: Live Draft supports multiple independently-resumable named sessions (`liveDraftSessions`, a `{ sessions: LiveDraftSession[], activeSessionId }` list -- see Phase 3.13), while Mock Draft keeps a single disposable `DraftState` (`mockDraftState`).
+- `DraftConfig.teamCount` and `DraftConfig.pickSlot` are **locked while the ACTIVE `liveDraftSessions` session has picks** (a different, non-active session having picks doesn't lock anything). `scoringType` stays editable anytime. Mock Draft has no such lock.
 
 ## Proposed structure
 

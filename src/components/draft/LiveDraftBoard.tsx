@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import {
   PlayerBoardRows,
   PlayerBoardToolbar,
@@ -30,7 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rosterIdsForTeamSlot } from "@/lib/draftState";
-import type { LiveDraftStateActions } from "@/lib/draftState";
+import type { LiveDraftSessionsActions } from "@/lib/draftState";
 import { usePlayerNotes } from "@/lib/playerNotes";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
@@ -44,31 +44,63 @@ import type { DraftConfig, Player, SleeperPlayerStatus } from "@/lib/types";
  * (available players) on the left, `RosterPanel` + `RecommendationPanel`
  * stacked in a right sidebar.
  *
- * `config`/`state`/etc. are props, not this component's own hook calls --
- * LiveDraftPage owns `useDraftConfig`/`useLiveDraftState` so the "Round X,
- * Pick Y" status can live next to the page title instead of buried in this
- * board's toolbar, with exactly one DraftState instance (not two independent
- * copies that could drift out of sync with each other).
+ * `config`/`activeSession`/etc. are props, not this component's own hook
+ * calls -- LiveDraftPage owns `useDraftConfig`/`useLiveDraftSessions` so the
+ * "Round X, Pick Y" status can live next to the page title instead of
+ * buried in this board's toolbar, with exactly one
+ * `useLiveDraftSessions` instance (not two independent copies that could
+ * drift out of sync with each other).
  */
 export function LiveDraftBoard({
   config,
-  state,
+  sessions,
+  activeSession,
+  switchToSession,
+  startNewSession,
+  deleteSession,
   markDrafted,
   undo,
-  reset,
   yourTeamSlot,
   yourRoster,
   complete,
   onTheClock,
 }: Pick<
-  LiveDraftStateActions,
-  "state" | "markDrafted" | "undo" | "reset" | "yourTeamSlot" | "yourRoster" | "complete"
+  LiveDraftSessionsActions,
+  | "sessions"
+  | "activeSession"
+  | "switchToSession"
+  | "startNewSession"
+  | "deleteSession"
+  | "markDrafted"
+  | "undo"
+  | "yourTeamSlot"
+  | "yourRoster"
+  | "complete"
 > & {
   config: DraftConfig;
   onTheClock: number;
 }) {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
   const { notes, setNote } = usePlayerNotes();
+
+  // The config actually in effect for THIS draft -- teamCount/rounds/
+  // pickSlot come from the active session's own frozen values (see
+  // LiveDraftSession's doc comment), not necessarily today's live Config,
+  // which may since have been edited for a *different* saved draft.
+  // scoringType/rosterSlots/recommendationSettings stay live/global: those
+  // only affect how players are ranked/displayed today, not this specific
+  // draft's pick attribution, so there's no correctness reason to freeze
+  // them and every reason to want today's freshest values.
+  const effectiveConfig: DraftConfig = useMemo(
+    () => ({
+      ...config,
+      teamCount: activeSession.teamCount,
+      rounds: activeSession.rounds,
+      pickSlot: activeSession.state.pickSlot,
+    }),
+    [config, activeSession.teamCount, activeSession.rounds, activeSession.state.pickSlot],
+  );
+  const state = activeSession.state;
 
   // Which team slot the next marked-drafted player is attributed to -- FR2.1
   // is "mark any player as drafted by anyone," so this is a plain select,
@@ -101,8 +133,8 @@ export function LiveDraftBoard({
   }, []);
 
   const rankedPlayers = useMemo(
-    () => buildRankings(staticPlayers, config, statuses),
-    [config, statuses],
+    () => buildRankings(staticPlayers, effectiveConfig, statuses),
+    [effectiveConfig, statuses],
   );
   const playerById = useMemo(() => new Map(rankedPlayers.map((p) => [p.id, p])), [rankedPlayers]);
 
@@ -114,7 +146,7 @@ export function LiveDraftBoard({
 
   const board = usePlayerBoard(availablePlayers);
 
-  const teamSlotOptions = Array.from({ length: config.teamCount }, (_, i) => i + 1);
+  const teamSlotOptions = Array.from({ length: effectiveConfig.teamCount }, (_, i) => i + 1);
 
   // Positions with nowhere left to go on whichever team the next pick is
   // being attributed to (`pickingTeamSlot`, not always "you") -- previously
@@ -125,9 +157,9 @@ export function LiveDraftBoard({
       blockedPositions(
         rosterIdsForTeamSlot(state.picks, pickingTeamSlot),
         rankedPlayers,
-        config.rosterSlots,
+        effectiveConfig.rosterSlots,
       ),
-    [state.picks, pickingTeamSlot, rankedPlayers, config.rosterSlots],
+    [state.picks, pickingTeamSlot, rankedPlayers, effectiveConfig.rosterSlots],
   );
 
   const handleSelect = (player: Player) => {
@@ -150,11 +182,11 @@ export function LiveDraftBoard({
         rankedPlayers,
         draftedIds,
         yourRoster,
-        config,
+        effectiveConfig,
         { picks: state.picks, currentPick: state.currentPick, yourTeamSlot },
-        config.recommendationSettings,
+        effectiveConfig.recommendationSettings,
       ),
-    [rankedPlayers, draftedIds, yourRoster, config, state.picks, state.currentPick, yourTeamSlot],
+    [rankedPlayers, draftedIds, yourRoster, effectiveConfig, state.picks, state.currentPick, yourTeamSlot],
   );
 
   if (staticPlayers.length === 0) {
@@ -176,6 +208,78 @@ export function LiveDraftBoard({
        */}
       <div className="flex flex-wrap items-end justify-between header-gap">
         <div className="grid inline-gap">
+          <Label htmlFor="draft-session">Draft</Label>
+          <Select value={activeSession.id} onValueChange={switchToSession}>
+            <SelectTrigger id="draft-session" className="w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {sessions.map((session) => (
+                <SelectItem key={session.id} value={session.id}>
+                  {session.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="flex items-center inline-gap">
+          {/*
+           * Not gated behind a confirm step -- unlike the old single-draft
+           * "Reset" it replaces, this never destroys anything. Every
+           * previous draft (this one included) stays right where it is,
+           * switchable back to any time.
+           */}
+          <Button type="button" variant="outline" onClick={startNewSession}>
+            New draft
+          </Button>
+
+          {/*
+           * Discreet icon, not a labeled button -- deleting a saved draft is
+           * rare and destructive (wipes every pick logged in it), so it
+           * shouldn't read as equally weighted with "New draft" in the same
+           * row. AlertDialog gates the actual deletion behind a confirm
+           * step, same pattern the old in-place "Reset" used.
+           */}
+          <AlertDialog>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Delete this draft"
+                  >
+                    <Trash2 />
+                  </Button>
+                </AlertDialogTrigger>
+              </TooltipTrigger>
+              <TooltipContent>Delete this draft</TooltipContent>
+            </Tooltip>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete &quot;{activeSession.name}&quot;?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Permanently removes this draft and every pick logged in it. It can&apos;t be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => deleteSession(activeSession.id)}
+                >
+                  Delete draft
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-end justify-between header-gap">
+        <div className="grid inline-gap">
           <Label htmlFor="mark-as-team">Mark next pick as</Label>
           <Select
             value={String(pickingTeamSlot)}
@@ -194,67 +298,23 @@ export function LiveDraftBoard({
           </Select>
         </div>
 
-        <div className="flex items-center inline-gap">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={undo}
-            disabled={state.picks.length === 0}
-          >
-            Undo last pick
-          </Button>
-
-          {/*
-           * Discreet icon, not a labeled button -- restarting a draft is
-           * rare and destructive (wipes every pick), so it shouldn't read
-           * as equally weighted with "Undo last pick" in the same row.
-           * AlertDialog gates the actual reset behind a confirm step.
-           */}
-          <AlertDialog>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    disabled={state.picks.length === 0}
-                    aria-label="Reset draft"
-                  >
-                    <RotateCcw />
-                  </Button>
-                </AlertDialogTrigger>
-              </TooltipTrigger>
-              <TooltipContent>Reset draft</TooltipContent>
-            </Tooltip>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Reset this draft?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This clears every pick and restarts at pick 1. It can't be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={reset}>
-                  Reset draft
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
+        <Button type="button" variant="outline" onClick={undo} disabled={state.picks.length === 0}>
+          Undo last pick
+        </Button>
       </div>
 
       {complete ? (
         /*
-         * FR2's new end condition (config.rounds): board is replaced by a
-         * finished view once `teamCount * rounds` picks exist, matching Mock
-         * Draft's finished state -- your roster, every team's roster
-         * bucketed by position, and the full pick log. This is a derived
-         * flag, not a one-way latch (see `complete`'s doc comment on
-         * `LiveDraftStateActions`): the toolbar above still has Undo/Reset,
-         * and raising `rounds` back up in Config un-hides the board again --
-         * a real draft running longer than planned isn't a dead end.
+         * FR2's end condition (this session's own frozen rounds -- see
+         * effectiveConfig above): board is replaced by a finished view once
+         * `teamCount * rounds` picks exist, matching Mock Draft's finished
+         * state -- your roster, every team's roster bucketed by position,
+         * and the full pick log. This is a derived flag, not a one-way
+         * latch (see `complete`'s doc comment on `LiveDraftSessionsActions`):
+         * Undo (still in the toolbar above) or raising `rounds` back up in
+         * Config un-hides the board again -- a real draft running longer
+         * than planned isn't a dead end, and neither is switching to a
+         * DIFFERENT, still-in-progress draft via the switcher above.
          */
         <div className="space-y-4">
           <h2 className="text-headline-md leading-headline-md font-headline-md">
@@ -263,18 +323,18 @@ export function LiveDraftBoard({
           <RosterPanel
             players={rankedPlayers}
             draftedIds={yourRoster}
-            rosterSlots={config.rosterSlots}
+            rosterSlots={effectiveConfig.rosterSlots}
           />
           <AllTeamsRosterSummary
             picks={state.picks}
-            rosterSlots={config.rosterSlots}
-            teamCount={config.teamCount}
+            rosterSlots={effectiveConfig.rosterSlots}
+            teamCount={effectiveConfig.teamCount}
             yourTeamSlot={yourTeamSlot}
             players={rankedPlayers}
           />
           <PickLog
             picks={state.picks}
-            teamCount={config.teamCount}
+            teamCount={effectiveConfig.teamCount}
             yourTeamSlot={yourTeamSlot}
             playerById={playerById}
             emptyMessage="No picks logged yet."
@@ -341,7 +401,7 @@ export function LiveDraftBoard({
             <RosterPanel
               players={rankedPlayers}
               draftedIds={yourRoster}
-              rosterSlots={config.rosterSlots}
+              rosterSlots={effectiveConfig.rosterSlots}
             />
             <RecommendationPanel
               recommendations={recommendations}
@@ -358,7 +418,7 @@ export function LiveDraftBoard({
              */}
             <PickLog
               picks={state.picks}
-              teamCount={config.teamCount}
+              teamCount={effectiveConfig.teamCount}
               yourTeamSlot={yourTeamSlot}
               playerById={playerById}
               emptyMessage="No picks logged yet."
