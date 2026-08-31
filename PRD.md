@@ -129,6 +129,9 @@ Stateless beyond config: recomputes instantly if scoring type changes. Position 
 
 - **Empty state** (no picks marked yet): full board, empty roster slots, recommendations reflect the pure preseason cheat sheet.
 - **In-progress state**: board shrinks as players are marked drafted, roster fills in, both recommendation slots update after every mark. State persists to `localStorage` continuously.
+- **Finished state** (this session's own `rounds × teamCount` picks logged): board is replaced by a summary — a power ranking of every team (below), your full roster, every team's roster bucketed by position, and the full pick log.
+
+**Power ranking** (shown on both Live Draft's and Mock Draft's finished screens): every team ranked 1..N by the total `projectedPoints` (Sleeper's season projection, see "Data sources") of that team's best possible STARTING lineup — named-slot capacity filled by the top players at that position, remaining RB/WR/TE competing for FLEX, bench never counted. Deliberately PROJ, not the live recommendation engine's own `valueScore` signal (see Non-goals) — a one-time forward-looking summary of "how many points is this team projected to score," computed independently of and never fed back into in-draft recommendations.
 
 **Mock Draft Simulator — pick log, three states**
 
@@ -145,4 +148,4 @@ Pick Log:
 
 - **Setup**: reuses the shared `DraftConfig`'s team count/scoring/roster construction, but pick slot is a **per-run override** — practicing from slot 1 one run and slot 12 the next is the actual point of a mock simulator, and it shouldn't require touching your real draft config to do it.
 - **In progress**: opponent picks resolve instantly and append to the log (ADP + light randomness). On your own turn, the log pauses and the same tier-grouped board from the Cheat Sheet/Live Draft appears inline so you pick from it.
-- **Finished**: log freezes, replaced by a summary — your full roster plus the complete round-by-round pick log for every team.
+- **Finished**: log freezes, replaced by a summary — a power ranking of every team (see Live Draft's own Finished state above), your full roster, and the complete round-by-round pick log for every team.

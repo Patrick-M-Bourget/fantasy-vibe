@@ -806,6 +806,59 @@ request's click target -- the name text -- sits inside:
   confirmed unbroken); the link also renders and works on Mock Draft's
   your-turn board and on the mobile stacked-card layout.
 
+## Phase 3.16 — Power ranking (completed-draft team ranking) — done
+
+User request: "create a 'power ranking' of a completed live draft teams."
+Asked clarifying questions first since "power" needed a concrete definition
+and Mock Draft already shares `AllTeamsRosterSummary` with Live Draft's
+finished view:
+
+- **Ranking basis: total PROJ (Sleeper season-point projection), not
+  `valueScore`.** The most literal reading of "power ranking" -- how many
+  points is this team projected to score -- and PROJ is forward-looking
+  (accounts for a new team situation a historical-PPG average can't),
+  unlike the live recommendation engine's signal. Still purely a post-draft
+  summary, not wired anywhere near the live engine -- PROJ stays
+  display-only everywhere else, same non-goal as before this phase.
+- **Best STARTING lineup only, bench excluded** -- matches how real
+  fantasy power rankings work ("what can this team put on the field").
+- **Both Live Draft and Mock Draft**, for consistency -- Mock Draft already
+  reuses `AllTeamsRosterSummary`, so adding this to only one would be an
+  inconsistent, easy-to-forget gap.
+
+- **`RosterPanel.tsx`**: new `projectedStartingLineupTotal(draftedIds,
+  players, rosterSlots)` -- deliberately NOT `bucketRoster`'s draft-order
+  greedy fill (that function's own doc comment already says it's a display
+  bucketer, not an optimizer). For each named position, the top
+  `rosterSlots[position]` players by `projectedPoints` fill that slot
+  (provably optimal -- a named slot can only be filled by that exact
+  position, so it should always take its own best available); every
+  remaining RB/WR/TE competes for the shared FLEX slot(s), taking the
+  best-remaining regardless of position. A null `projectedPoints` counts
+  as 0 but still occupies a slot if nothing better is available (a real
+  team owner has to start someone). New `rankTeamsByProjectedPoints`
+  (pulled out of the component so the sort/tiebreak logic is directly
+  unit-testable) sorts every team descending by that total, ties broken by
+  team slot ascending. New `PowerRanking` component -- a simple Rank/Team/
+  Projected-points table, reusing the exact same `Card` styling as
+  `AllTeamsRosterSummary` -- rendered in both `LiveDraftBoard.tsx` and
+  `MockDraftSimulator.tsx`'s finished-state view, right above
+  `RosterPanel`/`AllTeamsRosterSummary` as the "who won the draft" headline
+  summary.
+- **Verified**: new `RosterPanel.test.ts` cases for
+  `projectedStartingLineupTotal` (named-slot capacity respected, FLEX
+  correctly position-blind rather than "overflow from whichever position
+  has extra," bench never counts, a null projection counts as 0, a stale
+  drafted id is skipped, and -- the one genuinely interesting property --
+  the algorithm promotes the best players into available slots regardless
+  of draft order, unlike `bucketRoster`) and `rankTeamsByProjectedPoints`
+  (descending sort, tie-break by team slot, one row per team even with
+  zero picks). 195/195 tests, `tsc -b` and `eslint` clean (same
+  pre-existing warning category only). Live-verified by running an actual
+  mock draft to completion in the running dev server via Playwright: the
+  Power ranking card renders with one row per team, sorted strictly
+  descending by projected points, with exactly one row labeled "(you)."
+
 ## Data model (shared across phases)
 
 ```

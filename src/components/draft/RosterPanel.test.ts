@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { blockedPositions, bucketRoster } from "@/components/draft/RosterPanel";
-import type { Player, RosterSlots } from "@/lib/types";
+import {
+  blockedPositions,
+  bucketRoster,
+  projectedStartingLineupTotal,
+  rankTeamsByProjectedPoints,
+} from "@/components/draft/RosterPanel";
+import type { DraftPick, Player, RosterSlots } from "@/lib/types";
 
 function player(overrides: Partial<Player>): Player {
   return {
@@ -143,10 +148,7 @@ describe("blockedPositions", () => {
   });
 
   it("does NOT block a FLEX-eligible position once its named slot is full, while FLEX still has room", () => {
-    const players = [
-      player({ id: "rb1", position: "RB" }),
-      player({ id: "rb2", position: "RB" }),
-    ];
+    const players = [player({ id: "rb1", position: "RB" }), player({ id: "rb2", position: "RB" })];
     // RB named slot (capacity 2) is full, but FLEX (capacity 1) still has room.
     expect(blockedPositions(["rb1", "rb2"], players, rosterSlots).has("RB")).toBe(false);
   });
@@ -185,5 +187,118 @@ describe("blockedPositions", () => {
     expect(blocked.has("QB")).toBe(true); // full, per the case above
     expect(blocked.has("RB")).toBe(false); // completely untouched
     expect(blocked.has("DST")).toBe(false);
+  });
+});
+
+/**
+ * Powers the "power ranking" feature (IMPLEMENTATION_PLAN.md): a team's best
+ * possible STARTING lineup's total `projectedPoints`, deliberately NOT the
+ * same draft-order greedy fill `bucketRoster` uses for display -- this has
+ * to pick the actually-best assignment (highest projectedPoints per named
+ * slot, best leftover into FLEX) regardless of draft order, or two teams
+ * that drafted the exact same players in a different order could get
+ * different totals, which would make "power" meaningless.
+ */
+describe("projectedStartingLineupTotal", () => {
+  it("sums only the top-N players per named position, up to that slot's capacity", () => {
+    const players = [
+      player({ id: "rb1", position: "RB", projectedPoints: 200 }),
+      player({ id: "rb2", position: "RB", projectedPoints: 150 }),
+      player({ id: "rb3", position: "RB", projectedPoints: 100 }), // RB capacity is 2 -- competes for FLEX instead
+    ];
+    // RB(200) + RB(150) named, RB3(100) goes to the lone FLEX slot (nothing
+    // else eligible drafted) -- total is all three, not just the named two.
+    expect(projectedStartingLineupTotal(["rb1", "rb2", "rb3"], players, rosterSlots)).toBe(450);
+  });
+
+  it("fills FLEX with the single best remaining RB/WR/TE regardless of position, not just overflow from one position", () => {
+    const players = [
+      player({ id: "rb1", position: "RB", projectedPoints: 200 }),
+      player({ id: "rb2", position: "RB", projectedPoints: 150 }),
+      player({ id: "rb3", position: "RB", projectedPoints: 50 }), // weaker leftover RB
+      player({ id: "wr1", position: "WR", projectedPoints: 180 }),
+      player({ id: "wr2", position: "WR", projectedPoints: 120 }),
+      player({ id: "wr3", position: "WR", projectedPoints: 90 }), // stronger leftover WR
+    ];
+    const ids = players.map((p) => p.id);
+    // Named: RB(200+150)=350, WR(180+120)=300. Leftover pool for the 1 FLEX
+    // slot: {rb3=50, wr3=90} -- must pick wr3 (90), not rb3, even though rb3
+    // is a "leftover RB" -- FLEX is genuinely position-blind.
+    expect(projectedStartingLineupTotal(ids, players, rosterSlots)).toBe(350 + 300 + 90);
+  });
+
+  it("only counts up to RB's named+FLEX capacity worth of RBs (3 total: 2 named + 1 FLEX) -- a 4th RB never counts, no matter how it compares to the others drafted", () => {
+    const players = [
+      player({ id: "rb1", position: "RB", projectedPoints: 300 }), // named RB
+      player({ id: "rb2", position: "RB", projectedPoints: 250 }), // named RB
+      player({ id: "rb3", position: "RB", projectedPoints: 200 }), // fills the 1 FLEX slot
+      player({ id: "rb4", position: "RB", projectedPoints: 100 }), // nowhere left -- bench, must NOT count
+    ];
+    const ids = players.map((p) => p.id);
+    expect(projectedStartingLineupTotal(ids, players, rosterSlots)).toBe(300 + 250 + 200);
+  });
+
+  it("promotes the best players into the available slots regardless of draft order -- a great player drafted last still starts over a weaker one drafted first", () => {
+    const players = [
+      player({ id: "rb1", position: "RB", projectedPoints: 100 }), // drafted first, weakest -- ends up benched
+      player({ id: "rb2", position: "RB", projectedPoints: 250 }),
+      player({ id: "rb3", position: "RB", projectedPoints: 200 }),
+      player({ id: "rb4", position: "RB", projectedPoints: 999 }), // drafted last, but the best -- must start
+    ];
+    // Draft order is rb1, rb2, rb3, rb4 -- a draft-order-greedy fill (like
+    // bucketRoster) would seat rb1/rb2 named and rb3 in FLEX, benching rb4
+    // despite it being the best player on the roster. This function isn't
+    // that -- it always seats the actual best available regardless of when
+    // it was drafted.
+    const ids = ["rb1", "rb2", "rb3", "rb4"];
+    expect(projectedStartingLineupTotal(ids, players, rosterSlots)).toBe(999 + 250 + 200);
+  });
+
+  it("treats a null projectedPoints as 0 -- still occupies a slot if nothing better is available, contributes nothing", () => {
+    const players = [player({ id: "rb1", position: "RB", projectedPoints: null })];
+    expect(projectedStartingLineupTotal(["rb1"], players, rosterSlots)).toBe(0);
+  });
+
+  it("skips a drafted id that isn't in the players list, without crashing", () => {
+    const players = [player({ id: "rb1", position: "RB", projectedPoints: 100 })];
+    expect(projectedStartingLineupTotal(["rb1", "stale-unknown-id"], players, rosterSlots)).toBe(
+      100,
+    );
+  });
+
+  it("is 0 for a team with no picks at all", () => {
+    expect(projectedStartingLineupTotal([], [], rosterSlots)).toBe(0);
+  });
+});
+
+describe("rankTeamsByProjectedPoints", () => {
+  const players = [
+    player({ id: "p1", position: "RB", projectedPoints: 300 }),
+    player({ id: "p2", position: "RB", projectedPoints: 200 }),
+    player({ id: "p3", position: "RB", projectedPoints: 100 }),
+  ];
+
+  it("ranks teams descending by total, best team first", () => {
+    const picks: DraftPick[] = [
+      { pickNumber: 1, teamSlot: 1, playerId: "p3" }, // team 1: 100
+      { pickNumber: 2, teamSlot: 2, playerId: "p1" }, // team 2: 300
+      { pickNumber: 3, teamSlot: 3, playerId: "p2" }, // team 3: 200
+    ];
+    const ranked = rankTeamsByProjectedPoints(picks, players, rosterSlots, 3);
+    expect(ranked.map((r) => r.teamSlot)).toEqual([2, 3, 1]);
+    expect(ranked.map((r) => r.totalProjectedPoints)).toEqual([300, 200, 100]);
+  });
+
+  it("breaks a tie by team slot, ascending", () => {
+    // Both teams draft nobody -- both total 0, tie broken by slot number.
+    const ranked = rankTeamsByProjectedPoints([], players, rosterSlots, 2);
+    expect(ranked.map((r) => r.teamSlot)).toEqual([1, 2]);
+  });
+
+  it("returns exactly one entry per team, even ones with zero picks", () => {
+    const picks: DraftPick[] = [{ pickNumber: 1, teamSlot: 1, playerId: "p1" }];
+    const ranked = rankTeamsByProjectedPoints(picks, players, rosterSlots, 4);
+    expect(ranked).toHaveLength(4);
+    expect(ranked.map((r) => r.teamSlot).sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
   });
 });

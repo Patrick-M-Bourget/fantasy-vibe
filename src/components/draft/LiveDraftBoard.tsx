@@ -6,7 +6,12 @@ import {
   usePlayerBoard,
 } from "@/components/draft/PlayerBoard";
 import { PickLog } from "@/components/draft/PickLog";
-import { AllTeamsRosterSummary, blockedPositions, RosterPanel } from "@/components/draft/RosterPanel";
+import {
+  AllTeamsRosterSummary,
+  blockedPositions,
+  PowerRanking,
+  RosterPanel,
+} from "@/components/draft/RosterPanel";
 import { getRecommendations, RecommendationPanel } from "@/components/draft/RecommendationPanel";
 import {
   AlertDialog,
@@ -188,7 +193,15 @@ export function LiveDraftBoard({
         { picks: state.picks, currentPick: state.currentPick, yourTeamSlot },
         effectiveConfig.recommendationSettings,
       ),
-    [rankedPlayers, draftedIds, yourRoster, effectiveConfig, state.picks, state.currentPick, yourTeamSlot],
+    [
+      rankedPlayers,
+      draftedIds,
+      yourRoster,
+      effectiveConfig,
+      state.picks,
+      state.currentPick,
+      yourTeamSlot,
+    ],
   );
 
   if (staticPlayers.length === 0) {
@@ -263,7 +276,8 @@ export function LiveDraftBoard({
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete &quot;{activeSession.name}&quot;?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Permanently removes this draft and every pick logged in it. It can&apos;t be undone.
+                  Permanently removes this draft and every pick logged in it. It can&apos;t be
+                  undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -319,9 +333,14 @@ export function LiveDraftBoard({
          * DIFFERENT, still-in-progress draft via the switcher above.
          */
         <div className="space-y-4">
-          <h2 className="text-headline-md leading-headline-md font-headline-md">
-            Draft complete
-          </h2>
+          <h2 className="text-headline-md leading-headline-md font-headline-md">Draft complete</h2>
+          <PowerRanking
+            picks={state.picks}
+            rosterSlots={effectiveConfig.rosterSlots}
+            teamCount={effectiveConfig.teamCount}
+            yourTeamSlot={yourTeamSlot}
+            players={rankedPlayers}
+          />
           <RosterPanel
             players={rankedPlayers}
             draftedIds={yourRoster}

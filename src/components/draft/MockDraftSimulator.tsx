@@ -10,6 +10,7 @@ import { PickLog } from "@/components/draft/PickLog";
 import {
   AllTeamsRosterSummary,
   blockedPositions,
+  PowerRanking,
   RosterPanel,
   TeamColumnsTable,
 } from "@/components/draft/RosterPanel";
@@ -173,6 +174,14 @@ function MockDraftSummary({
           New mock draft
         </Button>
       </div>
+
+      <PowerRanking
+        picks={picks}
+        rosterSlots={config.rosterSlots}
+        teamCount={config.teamCount}
+        yourTeamSlot={yourTeamSlot}
+        players={rankedPlayers}
+      />
 
       <RosterPanel
         players={rankedPlayers}
