@@ -239,30 +239,37 @@ export function LiveDraftBoard({
         </div>
       </div>
 
-      {/*
-       * Full width too, above the two-column grid -- same reasoning as the
-       * "Mark next pick as" toolbar above it. This is PlayerBoard's own
-       * search/filter/column-header bar, but rendered here directly (via
-       * usePlayerBoard/PlayerBoardToolbar rather than the combined
-       * PlayerBoard component) specifically so it can span both columns
-       * instead of being confined to the rows' column alone.
-       */}
-      <div className="sticky top-0 z-10 bg-background toolbar-padding">
-        <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
-      </div>
-
       <div className="grid grid-cols-1 layout-gap lg:grid-cols-[minmax(0,1fr)_320px]">
-        <PlayerBoardRows
-          tierGroups={board.tierGroups}
-          onSelect={handleSelect}
-          recommendations={recommendations}
-          blockedPositions={blocked}
-          emptyMessage={
-            board.nameQuery.trim() !== ""
-              ? `No players match "${board.nameQuery.trim()}".`
-              : "No players to show."
-          }
-        />
+        <div className="space-y-4">
+          {/*
+           * Confined to this grid column (not full width) -- PlayerRow's
+           * fixed-width column template makes the header's PPG/ADP/TEAM/BYE/
+           * STATUS columns land wherever THIS container's right edge is.
+           * Rendering it full width (spanning the sidebar's space too, as a
+           * previous version did) stretched the header's own PLAYER column
+           * wider than the rows', shifting every column after it out of
+           * alignment with the actual data below. Keeping the toolbar and
+           * PlayerBoardRows as one wrapped child here (rather than the
+           * toolbar sitting outside the grid) still leaves the grid with
+           * exactly two children -- this div and the sidebar -- so their
+           * tops still line up automatically, same as the "Mark next pick
+           * as" bar above achieves by staying outside the grid entirely.
+           */}
+          <div className="sticky top-0 z-10 bg-background toolbar-padding">
+            <PlayerBoardToolbar {...board} showColumnHeader={board.tierGroups.length > 0} />
+          </div>
+          <PlayerBoardRows
+            tierGroups={board.tierGroups}
+            onSelect={handleSelect}
+            recommendations={recommendations}
+            blockedPositions={blocked}
+            emptyMessage={
+              board.nameQuery.trim() !== ""
+                ? `No players match "${board.nameQuery.trim()}".`
+                : "No players to show."
+            }
+          />
+        </div>
 
         {/*
          * Sticky, not just static -- the left column is much taller than the
@@ -278,8 +285,8 @@ export function LiveDraftBoard({
          * to the top of the row, which is what actually gives `sticky`
          * something to stick to.
          *
-         * `top-24` (96px), not `top-0`: the toolbar above is ALSO sticky at
-         * the true top of the page now that it spans full width, so this
+         * `top-24` (96px), not `top-0`: the toolbar above (in the other grid
+         * column) is ALSO sticky at the true top of the page, so this
          * sidebar needs to stick just below it, not underneath/behind it.
          * 96px comes from that toolbar's own rendered height (toolbar-padding
          * wrapper padding + the search/tabs row + the column header row) --
