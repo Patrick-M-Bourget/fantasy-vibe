@@ -143,9 +143,24 @@ export function RosterPanel({
       <CardContent className="space-y-3">
         {buckets.map((bucket) => (
           <div key={bucket.key} className="space-y-0.5">
-            <div className="flex items-baseline justify-between text-body-sm leading-body-sm">
-              <span className="font-body-sm">{bucket.label}</span>
-              <span className="text-muted-foreground">
+            <div className="flex items-baseline justify-between gap-2 text-body-sm leading-body-sm">
+              <span className="flex min-w-0 items-baseline gap-1.5">
+                <span className="shrink-0 font-body-sm">{bucket.label}</span>
+                {/*
+                 * BENCH only -- every other slot's label already names its
+                 * one position (or, for FLEX, the fixed RB/WR/TE set), so a
+                 * per-player position list there would just repeat the
+                 * label. BENCH is the one slot that mixes positions, so it's
+                 * the one place a user can't tell what's sitting there from
+                 * the label alone.
+                 */}
+                {bucket.key === "BENCH" && bucket.players.length > 0 && (
+                  <span className="truncate text-label-sm leading-label-sm tracking-label-sm text-muted-foreground">
+                    ({bucket.players.map((p) => p.position).join(", ")})
+                  </span>
+                )}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
                 {bucket.filled}/{bucket.capacity}
               </span>
             </div>
