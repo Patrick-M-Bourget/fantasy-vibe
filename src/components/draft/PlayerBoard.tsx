@@ -21,6 +21,7 @@ const DEFAULT_SORT_DIRECTION: Record<SortColumn, SortDirection> = {
   POS: "asc",
   PLAYER: "asc",
   PPG: "desc",
+  PROJ: "desc",
   ADP: "asc",
   TEAM: "asc",
   BYE: "asc",
@@ -99,6 +100,8 @@ export function sortPlayers(
         return sign * a.team.localeCompare(b.team);
       case "PPG":
         return compareNullableNumber(a.pointsPerGame, b.pointsPerGame, sign);
+      case "PROJ":
+        return compareNullableNumber(a.projectedPoints, b.projectedPoints, sign);
       case "ADP":
         return compareNullableNumber(a.adpValue, b.adpValue, sign);
       case "BYE":

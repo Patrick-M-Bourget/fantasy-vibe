@@ -31,6 +31,11 @@ function adp(standard: number | null): StaticPlayerRecord["adp"] {
   return { 8: forFormat, 10: forFormat, 12: forFormat, 14: forFormat };
 }
 
+/** No fixture in this file exercises projectedPoints (display-only, doesn't affect VORP/ranking -- the thing these tests are about), so every record gets the same empty placeholder. */
+function noProjection(): StaticPlayerRecord["projectedPoints"] {
+  return { standard: null, "half-ppr": null, ppr: null };
+}
+
 /**
  * Hand-built fixture, all standard-format, single season each, gamesPlayed: 1,
  * yards-only stat lines chosen for round points-per-game numbers.
@@ -100,6 +105,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: 5,
+    projectedPoints: noProjection(),
   },
   {
     id: "wr1",
@@ -111,6 +117,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: 6,
+    projectedPoints: noProjection(),
   },
   {
     id: "dst1",
@@ -122,6 +129,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [], // deliberately empty -- ADP-only fallback keeps this fixture's hand-derived math intact
     kickerSeasonStats: [],
     byeWeek: 7,
+    projectedPoints: noProjection(),
   },
   {
     id: "qb1",
@@ -133,6 +141,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: 8,
+    projectedPoints: noProjection(),
   },
   {
     id: "rb2",
@@ -144,6 +153,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: 9,
+    projectedPoints: noProjection(),
   },
   {
     id: "wr2",
@@ -155,6 +165,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: 10,
+    projectedPoints: noProjection(),
   },
   {
     id: "te1",
@@ -166,6 +177,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: 11,
+    projectedPoints: noProjection(),
   },
   {
     id: "rookie-wr",
@@ -177,6 +189,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: 12,
+    projectedPoints: noProjection(),
   },
   {
     id: "k1",
@@ -188,6 +201,7 @@ const records: StaticPlayerRecord[] = [
     dstSeasonStats: [],
     kickerSeasonStats: [], // deliberately empty -- ADP-only fallback keeps this fixture's hand-derived math intact
     byeWeek: 13,
+    projectedPoints: noProjection(),
   },
 ];
 
@@ -283,6 +297,75 @@ describe("buildRankings", () => {
   });
 });
 
+describe("buildRankings -- projectedPoints (display-only)", () => {
+  // adp() (this file's shared helper) only fills the "standard" format --
+  // fine for the rest of this file (always tested under config's
+  // scoringType: "standard"), but this test switches scoringType, so every
+  // format needs a real ADP value or the player has no ranking signal at
+  // all under "ppr" and gets filtered out of buildRankings' output entirely.
+  function allFormatsAdp(value: number): StaticPlayerRecord["adp"] {
+    const forFormat = { standard: value, "half-ppr": value, ppr: value };
+    return { 8: forFormat, 10: forFormat, 12: forFormat, 14: forFormat };
+  }
+
+  it("selects the configured scoring type's projection, and is null when the source had no entry", () => {
+    const withProjection: StaticPlayerRecord = {
+      id: "proj1",
+      name: "Projected Player",
+      position: "RB",
+      team: "AAA",
+      adp: allFormatsAdp(1),
+      seasonStats: [],
+      dstSeasonStats: [],
+      kickerSeasonStats: [],
+      byeWeek: 5,
+      projectedPoints: { standard: 180.2, "half-ppr": 210.4, ppr: 240.6 },
+    };
+    const noProjectionRecord: StaticPlayerRecord = {
+      id: "proj2",
+      name: "Unprojected Player",
+      position: "RB",
+      team: "BBB",
+      adp: allFormatsAdp(2),
+      seasonStats: [],
+      dstSeasonStats: [],
+      kickerSeasonStats: [],
+      byeWeek: 6,
+      projectedPoints: noProjection(),
+    };
+
+    const pprConfig: DraftConfig = { ...config, scoringType: "ppr" };
+    const pprPlayers = buildRankings([withProjection, noProjectionRecord], pprConfig);
+    const pprById = new Map(pprPlayers.map((p) => [p.id, p]));
+    expect(pprById.get("proj1")?.projectedPoints).toBe(240.6);
+    expect(pprById.get("proj2")?.projectedPoints).toBeNull();
+
+    // Same records, different scoringType -- picks a different number from
+    // the same StaticPlayerRecord, same field-selection pattern as PPG's own
+    // scoring-type dependence.
+    const standardConfig: DraftConfig = { ...config, scoringType: "standard" };
+    const standardPlayers = buildRankings([withProjection, noProjectionRecord], standardConfig);
+    expect(standardPlayers.find((p) => p.id === "proj1")?.projectedPoints).toBe(180.2);
+  });
+
+  it("never affects vorp/valueScore/tier -- display-only, per its doc comment", () => {
+    // "records"/"config" (this file's main fixture) all use noProjection();
+    // this file's other buildRankings-output tests already pin exact vorp/
+    // valueScore/tier values for that fixture -- if projectedPoints leaked
+    // into that math, at least one of them would already be failing.
+    // Belt-and-suspenders direct check that giving one player a real
+    // projection doesn't move anyone's valueScore/tier at all.
+    const withRealProjection = records.map((r) =>
+      r.id === "rb1" ? { ...r, projectedPoints: { standard: 999, "half-ppr": 999, ppr: 999 } } : r,
+    );
+    const baseline = buildRankings(records, config);
+    const withProjection = buildRankings(withRealProjection, config);
+    expect(withProjection.map((p) => ({ id: p.id, valueScore: p.valueScore, tier: p.tier }))).toEqual(
+      baseline.map((p) => ({ id: p.id, valueScore: p.valueScore, tier: p.tier })),
+    );
+  });
+});
+
 describe("buildRankings -- tiering stays balanced at real scale (regression)", () => {
   // The actual bug this guards against: on a real 797-player dataset, the
   // *previous* tiering approach (top-5-largest-gaps) put 758 of them in a
@@ -305,6 +388,7 @@ describe("buildRankings -- tiering stays balanced at real scale (regression)", (
     dstSeasonStats: [],
     kickerSeasonStats: [],
     byeWeek: null,
+    projectedPoints: noProjection(),
   }));
 
   const config: DraftConfig = {
@@ -357,6 +441,7 @@ describe("buildRankings -- vorp-only fallback (spec gap-fill)", () => {
       dstSeasonStats: [],
       kickerSeasonStats: [],
       byeWeek: 1,
+      projectedPoints: noProjection(),
     },
     {
       id: "rb-no-adp",
@@ -368,6 +453,7 @@ describe("buildRankings -- vorp-only fallback (spec gap-fill)", () => {
       dstSeasonStats: [],
       kickerSeasonStats: [],
       byeWeek: 2,
+      projectedPoints: noProjection(),
     },
   ];
 
@@ -431,6 +517,7 @@ describe("buildRankings -- DST/K get real pointsPerGame but deliberately no VORP
       ],
       kickerSeasonStats: [],
       byeWeek: null,
+      projectedPoints: noProjection(),
     };
   }
 
@@ -445,6 +532,7 @@ describe("buildRankings -- DST/K get real pointsPerGame but deliberately no VORP
       dstSeasonStats: [],
       kickerSeasonStats: [{ season: 2025, gamesPlayed: 1, patMade, fgMade0to39: 0, fgMade40to49: 0, fgMade50Plus: 0 }],
       byeWeek: null,
+      projectedPoints: noProjection(),
     };
   }
 

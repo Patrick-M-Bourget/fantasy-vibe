@@ -28,6 +28,7 @@ const GALLERY_CONFIG: DraftConfig = {
   pickSlot: 1,
   scoringType: "ppr",
   rosterSlots: DEFAULT_ROSTER_SLOTS,
+  rounds: 15,
 };
 
 const GALLERY_PLAYERS: Player[] = [
@@ -41,6 +42,7 @@ const GALLERY_PLAYERS: Player[] = [
     adpRank: 1,
     adpValue: 1.4,
     pointsPerGame: 22.1,
+    projectedPoints: 320.4,
     vorp: 9.5,
     valueScore: -1,
     tier: 1,
@@ -55,6 +57,7 @@ const GALLERY_PLAYERS: Player[] = [
     adpRank: 2,
     adpValue: 1.9,
     pointsPerGame: 20.8,
+    projectedPoints: 298.6,
     vorp: 9.1,
     valueScore: -2,
     tier: 1,
@@ -69,6 +72,7 @@ const GALLERY_PLAYERS: Player[] = [
     adpRank: 4,
     adpValue: 4.2,
     pointsPerGame: 19.2,
+    projectedPoints: 271.3,
     vorp: 6.4,
     valueScore: -4,
     tier: 2,
@@ -83,6 +87,7 @@ const GALLERY_PLAYERS: Player[] = [
     adpRank: 5,
     adpValue: 5.5,
     pointsPerGame: 18.9,
+    projectedPoints: 265.9,
     vorp: 6.1,
     valueScore: -5,
     tier: 2,

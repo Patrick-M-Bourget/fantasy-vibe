@@ -14,6 +14,7 @@ function player(overrides: Partial<Player>): Player {
     adpRank: null,
     adpValue: null,
     pointsPerGame: null,
+    projectedPoints: null,
     vorp: null,
     valueScore: 0,
     tier: 1,
@@ -106,6 +107,7 @@ describe("sortPlayers", () => {
       position: "RB",
       team: "DAL",
       pointsPerGame: 12,
+      projectedPoints: 180,
       adpValue: 8,
       byeWeek: 10,
     }),
@@ -115,16 +117,18 @@ describe("sortPlayers", () => {
       position: "WR",
       team: "KC",
       pointsPerGame: 18,
+      projectedPoints: 260,
       adpValue: 3,
       byeWeek: 5,
     }),
-    // No PPG/ADP/BYE -- a rookie/DST/K-shaped fallback row (rankings.ts's ADP-only case).
+    // No PPG/PROJ/ADP/BYE -- a rookie/DST/K-shaped fallback row (rankings.ts's ADP-only case).
     player({
       id: "c",
       name: "Mystery",
       position: "QB",
       team: "BUF",
       pointsPerGame: null,
+      projectedPoints: null,
       adpValue: null,
       byeWeek: null,
     }),
@@ -135,11 +139,17 @@ describe("sortPlayers", () => {
     expect(sortPlayers(withStats, "PPG", "asc").map((p) => p.id)).toEqual(["a", "b", "c"]);
   });
 
+  it("sorts PROJ with the requested direction", () => {
+    expect(sortPlayers(withStats, "PROJ", "desc").map((p) => p.id)).toEqual(["b", "a", "c"]);
+    expect(sortPlayers(withStats, "PROJ", "asc").map((p) => p.id)).toEqual(["a", "b", "c"]);
+  });
+
   it("keeps nulls last regardless of direction -- an unknown value is never best or worst", () => {
-    // "c" has null PPG/ADP/BYE -- must land last in BOTH directions, not
+    // "c" has null PPG/PROJ/ADP/BYE -- must land last in BOTH directions, not
     // first in one of them the way a naive `sign * (a - b)` would put it.
     expect(sortPlayers(withStats, "PPG", "desc").at(-1)?.id).toBe("c");
     expect(sortPlayers(withStats, "PPG", "asc").at(-1)?.id).toBe("c");
+    expect(sortPlayers(withStats, "PROJ", "desc").at(-1)?.id).toBe("c");
     expect(sortPlayers(withStats, "ADP", "asc").at(-1)?.id).toBe("c");
     expect(sortPlayers(withStats, "BYE", "desc").at(-1)?.id).toBe("c");
   });

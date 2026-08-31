@@ -52,7 +52,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - Tier-grouped sections (not a flat table) — the tier boundary itself is the layout signal, not a cell value
 - Position pills filter which players appear; tier grouping stays intact within the filtered set
 - Recomputes on scoring-type change
-- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card
+- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card. (Phase 3.9 added an 8th column, PROJ, between PPG and ADP -- display-only, doesn't feed `valueScore`/tier the way ADP/PPG do.)
 - **Name search + position filter, both in `PlayerBoard`** (shared by all three modes, not re-implemented per mode): a case-insensitive substring match against `player.name`, combined with the position tabs via AND (`filterPlayers`, unit-tested in `PlayerBoard.test.ts`). The search input, position tabs, and `PlayerRowHeader` all stick together as one block (`sticky top-0` on their shared wrapper, not on each independently — two independently-sticky siblings at the same offset would overlap instead of stacking) so the board stays filterable/scannable no matter how far down a long tier list you've scrolled
 
 **FR1.5 — Data freshness controls** (Config screen)
@@ -104,7 +104,7 @@ scoped to Live Draft (and, once built, Mock Draft -- everything here lives in th
 shared `PlayerBoard`/`RecommendationPanel`, not a Live-Draft-only fork). The Cheat
 Sheet's tier ordering/valueScore are untouched by any of this.
 
-- **Sortable columns (`PlayerBoard`/`PlayerRow`):** POS/PLAYER/PPG/ADP/TEAM/BYE are
+- **Sortable columns (`PlayerBoard`/`PlayerRow`):** POS/PLAYER/PPG/PROJ/ADP/TEAM/BYE are
   clickable headers (STATUS has no natural order, so it's excluded); clicking toggles
   asc/desc, clicking a different column switches to it at that column's own sensible
   default direction (numeric "best first," text A-Z). Sorting applies **within each
@@ -209,13 +209,14 @@ here forks per-mode logic.
   alone stays single-column since there's no board to scroll past.
 - **Mobile/tablet layout (`PlayerRow`/`PlayerBoard`):** confirmed with the user this
   tool is sometimes used on a phone or tablet at an in-person draft, not just a
-  laptop. `PlayerRow`'s fixed 7-column grid (`ROW_GRID_COLUMNS`) has no fluid reflow
-  that stays legible under ~768px, so it -- and `PlayerRowHeader`, which shares the
-  same template -- now only renders at `md:` and up (this app's one existing
-  breakpoint, from `use-mobile.ts`'s sidebar-collapse logic). Below `md`, `PlayerRow`
-  renders a stacked card instead: position/name/highlight badge on one line, the
-  injury badge floated right, PPG/ADP/team/bye collapsed into one muted summary
-  line. Losing `PlayerRowHeader` below `md` also loses its column-sort buttons, so
+  laptop. `PlayerRow`'s fixed-column grid (`ROW_GRID_COLUMNS`, 8 columns as of Phase
+  3.9's PROJ column) has no fluid reflow that stays legible under ~768px, so it --
+  and `PlayerRowHeader`, which shares the same template -- now only renders at `md:`
+  and up (this app's one existing breakpoint, from `use-mobile.ts`'s sidebar-collapse
+  logic). Below `md`, `PlayerRow` renders a stacked card instead: position/name/
+  highlight badge on one line, the injury badge floated right, PPG/PROJ/ADP/team/bye
+  collapsed into one muted summary line. Losing `PlayerRowHeader` below `md` also
+  loses its column-sort buttons, so
   `PlayerBoardToolbar` gained a mobile-only `Select` (built from `SORTABLE_COLUMNS`,
   moved out of `PlayerRow.tsx` so both files can use it) plus a direction-toggle
   icon button standing in for the same functionality.
@@ -353,11 +354,44 @@ User question: is two static recommendations (`bestValue`/`bestAtNeed`) really t
 - **UI, deliberately terse for the confirmed phone/in-person usage:** the two existing lines gained optional inline badges ("Cliff," "Won't last") rather than new full rows; the run alert is the only new *line*, and it's conditionally absent. `bestAtNeed`'s cliff-awareness applies to bots too (Mock Draft) since it needs nothing beyond what `bestAtNeed` already receives; the timing/run signals stay human-only by construction (`turnContext`-gated).
 - **Verified**: 133/133 tests (new coverage in `RecommendationPanel.test.ts` for cliff-aware selection, both turn-timing signals, and run detection; `simulator.test.ts`'s pre-existing padding-order test fixed to give TE a normal-sized pool after the new cliff logic incidentally flagged its single-TE fixture as a cliff -- a test-realism fix, not a behavior workaround), plus two rounds of the same real-data stress-test methodology from Phase 3.6.
 
+## Phase 3.9 — Season point projections (PROJ column) — done
+
+User question: can the app pull points projected for the year from an API?
+Investigated live via curl (this project's own "verified live" convention,
+see PRD.md "Data sources"): none of the 4 existing sources project a
+season total, but Sleeper has an undocumented `/projections/nfl/<year>`
+endpoint that does -- confirmed real per-player season totals
+(`pts_std`/`pts_half_ppr`/`pts_ppr`), joined directly by Sleeper's own
+`player_id` (no crosswalk needed, unlike FFC's name-matching join), CORS-open,
+~8.6MB. Explicitly scoped with the user first: new PROJ column alongside PPG,
+**not** a PPG replacement and **not** wired into VORP/ranking -- PPG (a
+recency-weighted historical average) stays the sole ranking input.
+
+- **`refresh-data.ts` step 6/8 (`buildProjectedPoints`):** one request per
+  refresh, mapped straight onto `StaticPlayerRecord.projectedPoints: {
+  standard, half-ppr, ppr }` by `player_id`. Null for any player Sleeper's
+  projections endpoint had no entry for (verified live: ~65% of the shipped
+  842-player universe has a real projection -- deep bench/practice-squad
+  players legitimately don't).
+- **`rankings.ts`:** `Player.projectedPoints` picks `record.projectedPoints[config.scoringType]`
+  at build time, same field-selection pattern as PPG's own scoring-type
+  dependence -- but never touches `vorpById`/`valueScore`/tiering. Unit-tested
+  directly: giving one player a projection doesn't move anyone's
+  `valueScore`/`tier` at all.
+- **`PlayerRow.tsx`/`PlayerBoard.tsx`:** PROJ added to the shared grid
+  template (POS/PLAYER/PPG/**PROJ**/ADP/TEAM/BYE/STATUS, 8 columns now) and
+  the sortable-column set, same null-last sort behavior as every other
+  numeric column.
+- **Verified**: `npm run refresh-data` run live end-to-end (real projections
+  written, e.g. Josh Allen 361.5 PPR); 144/144 tests; confirmed in the
+  running dev server that the new column doesn't reintroduce the Live
+  Draft header-alignment bug from Phase 2.5's fix.
+
 ## Data model (shared across phases)
 
 ```
-DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,DST,K,BENCH} }
-Player { id, name, team, position, byeWeek, injuryStatus, adpRank, adpValue, pointsPerGame, vorp, valueScore, tier }
+DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,DST,K,BENCH}, rounds }
+Player { id, name, team, position, byeWeek, injuryStatus, adpRank, adpValue, pointsPerGame, projectedPoints, vorp, valueScore, tier }
 DraftPick { pickNumber, teamSlot, playerId }
 DraftState { pickSlot, picks: DraftPick[], currentPick: number }
 ```

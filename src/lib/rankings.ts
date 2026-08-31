@@ -354,6 +354,7 @@ export function buildRankings(
       adpRank: b.adpRank,
       adpValue: b.adpValue,
       pointsPerGame: b.entry.pointsPerGame,
+      projectedPoints: record.projectedPoints[config.scoringType],
       vorp: b.vorp,
       valueScore: valueScores[index],
       tier: tiers[index],

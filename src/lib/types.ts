@@ -140,6 +140,17 @@ export interface StaticPlayerRecord {
   dstSeasonStats: DstSeasonStats[]; // DST only; always [] otherwise
   kickerSeasonStats: KickerSeasonStats[]; // K only; always [] otherwise
   byeWeek: number | null;
+  /**
+   * Sleeper's own season-total fantasy point projection for the upcoming
+   * season, one number per scoring format (no team-count dimension -- unlike
+   * ADP, a season projection doesn't vary by league size). Display-only
+   * (PlayerRow's PROJ column) -- deliberately NOT wired into VORP/valueScore/
+   * tiering; PPG (rankings.ts's own recency-weighted historical average)
+   * stays the sole ranking input, per PRD.md's Non-goals. Null if Sleeper's
+   * projections endpoint had no entry for this player (e.g. undrafted rookie
+   * with no team situation yet).
+   */
+  projectedPoints: Record<ScoringType, number | null>;
 }
 
 /** Written by `refresh-data.ts` to `src/data/meta.json`. */
@@ -183,6 +194,8 @@ export interface Player {
   adpRank: number | null;
   adpValue: number | null; // the raw ADP number (e.g. 4.2) for the configured team-count bucket/scoring type -- adpRank is just its sort position
   pointsPerGame: number | null;
+  /** Sleeper's season-total projection for the configured scoring type -- see StaticPlayerRecord.projectedPoints' doc comment for why this is display-only. */
+  projectedPoints: number | null;
   vorp: number | null;
   valueScore: number; // higher is better; the blended ADP+VORP score tiers are computed from
   tier: number; // 1-6, capped to match DESIGN.md's 6-color tier-badge ramp

@@ -13,6 +13,7 @@ function player(overrides: Partial<Player>): Player {
     adpRank: null,
     adpValue: null,
     pointsPerGame: null,
+    projectedPoints: null,
     vorp: null,
     valueScore: 0,
     tier: 1,

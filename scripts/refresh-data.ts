@@ -2,12 +2,12 @@
  * refresh-data.ts -- FR1.2 data layer.
  *
  * Manually-run Node script (`npm run refresh-data`) that fetches, joins, and
- * aggregates four free data sources into two static JSON files the app reads
+ * aggregates five free data sources into two static JSON files the app reads
  * at runtime:
  *   - src/data/players.json  (StaticPlayerRecord[])
  *   - src/data/meta.json     (RefreshDataMeta)
  *
- * NEVER imported by the browser bundle -- two of the four sources are
+ * NEVER imported by the browser bundle -- two of the sources are
  * CORS-blocked client-side (verified with curl, see PRD.md "Data sources").
  * Sleeper's own runtime client (src/lib/sleeper.ts, built by another agent)
  * does its own live fetch of the small, filtered player-status shape; this
@@ -26,6 +26,16 @@
  *      + game scores (lookback seasons, for DST's points-allowed)
  *   7. Fantasy Football Calculator ADP -- 12 buckets: standard/half-ppr/ppr
  *      x each of the 4 team counts FFC actually supports (8/10/12/14)
+ *   8. Sleeper /projections/nfl/<year>?season_type=regular -- season-total
+ *      fantasy point projections (pts_std/pts_half_ppr/pts_ppr), joined
+ *      directly by Sleeper's own player_id (no crosswalk needed -- this is
+ *      Sleeper's own data, same ID space as the universe itself). UNDOCUMENTED:
+ *      not part of Sleeper's public API docs, unlike sources 1-2 above --
+ *      verified live 2026-08-31 (real season totals for real players, e.g.
+ *      Josh Allen 361.5 PPR, ~8.6MB response, CORS-open) but Sleeper could
+ *      change or remove it without notice. Display-only in the app (PROJ
+ *      column) -- never wired into VORP/ranking, see
+ *      StaticPlayerRecord.projectedPoints' doc comment.
  *
  * Player universe boundary (IMPLEMENTATION_PLAN.md "Player universe
  * boundary"): keep QB/RB/WR/TE/DST/K, then keep a player iff they have
@@ -71,6 +81,7 @@ const CROSSWALK_URL =
   "https://raw.githubusercontent.com/dynastyprocess/data/master/files/db_playerids.csv";
 const NFLVERSE_RELEASE_BASE = "https://github.com/nflverse/nflverse-data/releases/download";
 const FFC_BASE = "https://fantasyfootballcalculator.com/api/v1/adp";
+const SLEEPER_SEASON_PROJECTIONS_BASE = "https://api.sleeper.app/projections/nfl";
 
 // Verified live 2026-08-10 (see IMPLEMENTATION_PLAN.md FR1.2): FFC only has
 // ADP data for round-number league sizes. teams=9/11/13 return
@@ -279,6 +290,21 @@ interface FfcAdpPlayer {
 interface FfcAdpResponse {
   status: string;
   players: FfcAdpPlayer[];
+}
+
+/**
+ * One entry from Sleeper's undocumented season-projections endpoint --
+ * `stats` fields are all optional since a player with no real projection yet
+ * (e.g. a deep-roster rookie) still gets an entry, just with an empty/near-
+ * empty `stats` object (verified live -- see this file's top doc comment).
+ */
+interface SleeperProjectionEntry {
+  player_id: string;
+  stats: {
+    pts_std?: number;
+    pts_half_ppr?: number;
+    pts_ppr?: number;
+  };
 }
 
 interface IdOverrideEntry {
@@ -660,22 +686,53 @@ function loadOverrides(): IdOverrideEntry[] {
 }
 
 // ---------------------------------------------------------------------------
+// Step 6: Sleeper season-total projections
+// ---------------------------------------------------------------------------
+
+function emptyProjectedPoints(): Record<ScoringType, number | null> {
+  return { standard: null, "half-ppr": null, ppr: null };
+}
+
+/**
+ * One request, joined directly by Sleeper's own player_id -- no crosswalk or
+ * name-matching needed (unlike FFC's ADP join above), since this IS Sleeper's
+ * data, already in the same ID space as buildUniverse()'s own sleeperId.
+ */
+async function buildProjectedPoints(
+  season: number,
+): Promise<Map<string, Record<ScoringType, number | null>>> {
+  const url = `${SLEEPER_SEASON_PROJECTIONS_BASE}/${season}?season_type=regular`;
+  const entries = await fetchJson<SleeperProjectionEntry[]>(url);
+
+  const result = new Map<string, Record<ScoringType, number | null>>();
+  for (const entry of entries) {
+    if (!entry.player_id) continue;
+    result.set(entry.player_id, {
+      standard: entry.stats.pts_std ?? null,
+      "half-ppr": entry.stats.pts_half_ppr ?? null,
+      ppr: entry.stats.pts_ppr ?? null,
+    });
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
 async function main() {
   console.log("=== fantasy-vibe refresh-data ===\n");
 
-  console.log("[1/7] Deriving season from Sleeper state/nfl...");
+  console.log("[1/8] Deriving season from Sleeper state/nfl...");
   const season = await getSeason();
   console.log(`  season: ${season}\n`);
 
-  console.log("[2/7] Fetching Sleeper player universe (~14MB, once)...");
+  console.log("[2/8] Fetching Sleeper player universe (~14MB, once)...");
   const sleeperRaw = await fetchJson<Record<string, SleeperPlayerRaw>>(SLEEPER_PLAYERS_URL);
   const universe = buildUniverse(sleeperRaw);
   console.log(`  Sleeper universe after position filtering only: ${universe.length} players\n`);
 
-  console.log("[3/7] Fetching DynastyProcess ID crosswalk...");
+  console.log("[3/8] Fetching DynastyProcess ID crosswalk...");
   const crosswalk = await buildCrosswalk();
   console.log(`  crosswalk entries with sleeper_id+gsis_id: ${crosswalk.size}\n`);
 
@@ -692,7 +749,7 @@ async function main() {
     }
   }
 
-  console.log("[4/7] Fetching + aggregating nflverse weekly stats and schedule...");
+  console.log("[4/8] Fetching + aggregating nflverse weekly stats and schedule...");
   const completedSeasons = [season - 1, season - 2];
   const wantedGsisIds = new Set(
     universe
@@ -715,7 +772,7 @@ async function main() {
   console.log(`  bye weeks derived for ${byeWeeks.size} teams\n`);
 
   console.log(
-    "[5/7] Fetching Fantasy Football Calculator ADP (12 buckets: 4 team counts x 3 formats)...",
+    "[5/8] Fetching Fantasy Football Calculator ADP (12 buckets: 4 team counts x 3 formats)...",
   );
   console.log(
     `  FFC-supported team counts (verified live): ${FFC_SUPPORTED_TEAM_COUNTS.join(", ")}` +
@@ -803,7 +860,17 @@ async function main() {
   }
   console.log(`  unique FFC players matched across all 12 buckets: ${matchedSleeperIds.size}\n`);
 
-  console.log("[6/7] Applying relevance filter (Player universe boundary point 2)...");
+  console.log("[6/8] Fetching Sleeper season-total point projections (undocumented endpoint)...");
+  const projectedPointsBySleeperId = await buildProjectedPoints(season);
+  const projectedPointsMatched = universe.filter((p) =>
+    projectedPointsBySleeperId.has(p.sleeperId),
+  ).length;
+  console.log(
+    `  projections fetched for ${projectedPointsBySleeperId.size} players total;` +
+      ` ${projectedPointsMatched} of ${universe.length} in this run's universe have an entry\n`,
+  );
+
+  console.log("[7/8] Applying relevance filter (Player universe boundary point 2)...");
   // Keep a player iff they have real production in the lookback window
   // (checked via whichever of the three stats maps applies to their
   // position) OR they showed up in at least one of the 12 ADP buckets. This
@@ -827,7 +894,7 @@ async function main() {
   // this is what's actually meaningful to watch for a join regression, since
   // it's no longer diluted by retired players we're about to drop anyway.
   // Covers QB/RB/WR/TE/K (everyone that joins via gsis_id) -- DST joins via
-  // team abbreviation instead, tracked separately in the [4/7] log above.
+  // team abbreviation instead, tracked separately in the [4/8] log above.
   let sleeperNflverseMatched = 0;
   let sleeperNflverseUnmatched = 0;
   for (const p of relevantUniverse) {
@@ -844,7 +911,7 @@ async function main() {
   }
   console.log(`  FFC ADP matched: ${ffcAdpMatched}, unmatched: ${ffcAdpUnmatched}\n`);
 
-  console.log("[7/7] Assembling and writing static snapshot...");
+  console.log("[8/8] Assembling and writing static snapshot...");
   const players: StaticPlayerRecord[] = relevantUniverse.map((p) => {
     const skillStatsMap = p.gsisId ? skillBySeasonByGsis.get(p.gsisId) : undefined;
     const seasonStats: PlayerSeasonStats[] = skillStatsMap
@@ -871,6 +938,7 @@ async function main() {
       dstSeasonStats,
       kickerSeasonStats,
       byeWeek: byeWeeks.get(p.team) ?? null,
+      projectedPoints: projectedPointsBySleeperId.get(p.sleeperId) ?? emptyProjectedPoints(),
     };
   });
 

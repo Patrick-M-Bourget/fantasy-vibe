@@ -4,7 +4,7 @@ import type { Player } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** The subset of columns a user can sort by -- STATUS has no natural order, so it's excluded. */
-export type SortColumn = "POS" | "PLAYER" | "PPG" | "ADP" | "TEAM" | "BYE";
+export type SortColumn = "POS" | "PLAYER" | "PPG" | "PROJ" | "ADP" | "TEAM" | "BYE";
 export type SortDirection = "asc" | "desc";
 
 /** Exported so PlayerBoard's mobile sort control (a Select, standing in for the column-header buttons hidden below `md`) can build its options from the same list. */
@@ -12,6 +12,7 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
   { key: "POS", label: "POS" },
   { key: "PLAYER", label: "PLAYER" },
   { key: "PPG", label: "PPG" },
+  { key: "PROJ", label: "PROJ" },
   { key: "ADP", label: "ADP" },
   { key: "TEAM", label: "TEAM" },
   { key: "BYE", label: "BYE" },
@@ -35,16 +36,20 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * whether a cell's content has its own explicit width (the Badge does, via
  * `w-fit`) or not.
  *
- * `hidden md:grid`: seven fixed-width columns plus gaps run well past a
+ * `hidden md:grid`: eight fixed-width columns plus gaps run well past a
  * phone's viewport width, forcing the whole row into horizontal scroll --
- * there's no fluid reflow that keeps six numeric/text columns legible at
+ * there's no fluid reflow that keeps seven numeric/text columns legible at
  * 375px. Below `md` (768px, this app's one existing breakpoint -- see
  * `use-mobile.ts`), this template -- and everything using it, including
  * `PlayerRowHeader` -- disappears entirely in favor of PlayerRow's own
  * stacked mobile layout below.
+ *
+ * PROJ gets 3.5rem, not PPG's 3rem -- a season total ("320.4") runs a digit
+ * wider than a per-game average ("22.9"), same reasoning as BYE's own
+ * 3.5rem for "Bye 14".
  */
 const ROW_GRID_COLUMNS =
-  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
+  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -170,7 +175,12 @@ export function PlayerRowHeader({
  * PPG is `pointsPerGame`: a recency-weighted average of *actual* points
  * from the last 1-2 real seasons (scoring.ts) -- null ("--") only for a
  * rookie or anyone else with no history in the lookback window (DST/K
- * included, now that both have real formulas -- see scoring.ts).
+ * included, now that both have real formulas -- see scoring.ts). PROJ is
+ * `projectedPoints`: Sleeper's own season-total forward-looking projection
+ * for the configured scoring type -- unlike PPG, an actual third-party
+ * projection, not a historical average; display-only, never fed into
+ * VORP/valueScore/tiering (see StaticPlayerRecord.projectedPoints' doc
+ * comment, types.ts).
  *
  * No per-row tier badge -- tier is signaled by PlayerBoard's section
  * grouping/header, per PRD.md's UI layout ("the tier boundary itself is the
@@ -252,6 +262,7 @@ export function PlayerRow({
           )}
         </span>
         <span className="text-muted-foreground">{formatDecimal(player.pointsPerGame)}</span>
+        <span className="text-muted-foreground">{formatDecimal(player.projectedPoints)}</span>
         <span className="text-muted-foreground">{formatDecimal(player.adpValue)}</span>
         <span className="text-muted-foreground">{player.team}</span>
         <span className="text-muted-foreground">
@@ -309,7 +320,8 @@ export function PlayerRow({
           </Badge>
         )}
         <span className="text-muted-foreground">
-          PPG {formatDecimal(player.pointsPerGame)} &middot; ADP {formatDecimal(player.adpValue)}{" "}
+          PPG {formatDecimal(player.pointsPerGame)} &middot; PROJ{" "}
+          {formatDecimal(player.projectedPoints)} &middot; ADP {formatDecimal(player.adpValue)}{" "}
           &middot; {player.team}
           {player.byeWeek !== null && <> &middot; Bye {player.byeWeek}</>}
         </span>
