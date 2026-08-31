@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PlayerBoard } from "@/components/draft/PlayerBoard";
 import { useDraftConfig } from "@/lib/draftConfig";
 import { usePlayerNotes } from "@/lib/playerNotes";
+import { usePlayerRatings } from "@/lib/playerRatings";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
 import { staticPlayers } from "@/lib/staticPlayers";
@@ -17,6 +18,7 @@ export function CheatSheet() {
   const [config] = useDraftConfig();
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
   const { notes, setNote } = usePlayerNotes();
+  const { ratings, setRating } = usePlayerRatings();
 
   useEffect(() => {
     let cancelled = false;
@@ -44,5 +46,13 @@ export function CheatSheet() {
     );
   }
 
-  return <PlayerBoard players={players} notes={notes} onNoteChange={setNote} />;
+  return (
+    <PlayerBoard
+      players={players}
+      notes={notes}
+      onNoteChange={setNote}
+      ratings={ratings}
+      onRatingChange={setRating}
+    />
+  );
 }

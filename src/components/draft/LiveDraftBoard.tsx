@@ -32,6 +32,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { rosterIdsForTeamSlot } from "@/lib/draftState";
 import type { LiveDraftSessionsActions } from "@/lib/draftState";
 import { usePlayerNotes } from "@/lib/playerNotes";
+import { usePlayerRatings } from "@/lib/playerRatings";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
 import { staticPlayers } from "@/lib/staticPlayers";
@@ -82,6 +83,7 @@ export function LiveDraftBoard({
 }) {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
   const { notes, setNote } = usePlayerNotes();
+  const { ratings, setRating } = usePlayerRatings();
 
   // The config actually in effect for THIS draft -- teamCount/rounds/
   // pickSlot come from the active session's own frozen values (see
@@ -144,7 +146,7 @@ export function LiveDraftBoard({
     [rankedPlayers, draftedIds],
   );
 
-  const board = usePlayerBoard(availablePlayers);
+  const board = usePlayerBoard(availablePlayers, ratings);
 
   const teamSlotOptions = Array.from({ length: effectiveConfig.teamCount }, (_, i) => i + 1);
 
@@ -367,6 +369,8 @@ export function LiveDraftBoard({
               blockedPositions={blocked}
               notes={notes}
               onNoteChange={setNote}
+              ratings={ratings}
+              onRatingChange={setRating}
               emptyMessage={
                 board.nameQuery.trim() !== ""
                   ? `No players match "${board.nameQuery.trim()}".`

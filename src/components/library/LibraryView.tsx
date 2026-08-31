@@ -137,6 +137,19 @@ export function LibraryView() {
     });
   };
 
+  // Same reasoning as galleryNotes above, for the STAR column -- deliberately
+  // NOT usePlayerRatings(), so this gallery never writes fake "g1".."g4"
+  // entries into the real, shared playerRatings localStorage key.
+  const [galleryRatings, setGalleryRatings] = useState<Record<string, number>>({});
+  const setGalleryRating = (playerId: string, rating: number) => {
+    setGalleryRatings((prev) => {
+      const next = { ...prev };
+      if (rating < 1 || rating > 4) delete next[playerId];
+      else next[playerId] = rating;
+      return next;
+    });
+  };
+
   return (
     <PageHeader title="Component Library" description="Dev-only gallery of every shared component.">
       <div className="space-y-8">
@@ -233,6 +246,8 @@ export function LibraryView() {
                 player={player}
                 note={galleryNotes[player.id] ?? ""}
                 onNoteChange={setGalleryNote}
+                rating={galleryRatings[player.id] ?? 0}
+                onRatingChange={setGalleryRating}
               />
             ))}
           </div>
@@ -244,6 +259,8 @@ export function LibraryView() {
               players={GALLERY_PLAYERS}
               notes={galleryNotes}
               onNoteChange={setGalleryNote}
+              ratings={galleryRatings}
+              onRatingChange={setGalleryRating}
             />
           </div>
         </GallerySection>

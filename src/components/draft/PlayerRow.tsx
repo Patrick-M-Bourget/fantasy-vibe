@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronsUpDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, ChevronUp, Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import type { Player } from "@/lib/types";
@@ -50,6 +50,11 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * wider than a per-game average ("22.9"), same reasoning as BYE's own
  * 3.5rem for "Bye 14".
  *
+ * STAR is the leftmost column (before POS) -- a personal rating is the kind
+ * of thing scanned first, same reasoning as favorite-star conventions in
+ * other list UIs (inbox, spreadsheets). 4rem comfortably fits four small
+ * star buttons plus their own click padding.
+ *
  * NOTES has no track of its own -- it's rendered INSIDE the PLAYER cell's
  * own flex row, immediately after the name/badges (see `PlayerRow`'s
  * render below). A separate fixed-width column (tried first) put NOTES a
@@ -60,7 +65,7 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * PLAYER's track ends.
  */
 const ROW_GRID_COLUMNS =
-  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
+  "hidden md:grid md:grid-cols-[4rem_2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -157,6 +162,9 @@ export function PlayerRowHeader({
         "border-b border-l-2 border-l-transparent bg-background px-3 py-1.5 text-label-sm leading-label-sm tracking-label-sm text-muted-foreground",
       )}
     >
+      {/* STAR has no natural order (a personal rating, not a ranking signal)
+          -- a plain label, same as STATUS below. */}
+      <span>STAR</span>
       <SortableColumnHeader
         column="POS"
         label="POS"
@@ -229,7 +237,60 @@ export function PlayerRowHeader({
  * `note`/`onNoteChange`), unlike `highlightLabel`/`disabled`/`onSelect`
  * which are Live/Mock-only or vary by mode. See `NotesCell` below for the
  * click-to-edit behavior itself.
+ *
+ * STAR is a 1-4 click-to-rate widget (`playerRatings.ts`), same "shared
+ * across all three modes" contract as NOTES -- one rating per player, not
+ * derived from ranking, never fed back into it. See `StarRating` below.
  */
+const STAR_COUNT = 4;
+
+/**
+ * The STAR column's click-to-rate widget -- four small `Star` buttons, filled
+ * up to the current rating. Purely a personal annotation, like NOTES (see
+ * `playerRatings.ts`'s doc comment): never fed into ranking. Clicking star N
+ * sets the rating to N; clicking the star that's already the current rating
+ * clears it back to 0 (unrated) instead of getting stuck at 1 once set --
+ * the only way to un-rate a player without a separate "clear" control.
+ *
+ * Every click calls `stopPropagation()`, same reason as `NotesCell` --
+ * `PlayerRow`'s own wrapping div is a "mark as drafted" click target in Live/
+ * Mock Draft.
+ */
+function StarRating({
+  playerId,
+  rating,
+  onRatingChange,
+  className,
+}: {
+  playerId: string;
+  rating: number;
+  onRatingChange: (playerId: string, rating: number) => void;
+  className?: string;
+}) {
+  return (
+    <span className={cn("flex items-center gap-0.5", className)}>
+      {Array.from({ length: STAR_COUNT }, (_, i) => i + 1).map((value) => {
+        const filled = value <= rating;
+        return (
+          <button
+            key={value}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRatingChange(playerId, rating === value ? 0 : value);
+            }}
+            aria-label={`Rate ${value} star${value === 1 ? "" : "s"} for this player`}
+            aria-pressed={filled}
+            className="text-muted-foreground transition-colors hover:text-primary"
+          >
+            <Star className={cn("size-3.5", filled && "fill-current text-primary")} />
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
 /**
  * The NOTES column's click-to-edit cell -- local `editing`/`draft` state
  * only (the actual saved value lives in `playerNotes.ts`'s localStorage-
@@ -319,6 +380,8 @@ export function PlayerRow({
   disabled = false,
   note,
   onNoteChange,
+  rating,
+  onRatingChange,
 }: {
   player: Player;
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
@@ -345,6 +408,10 @@ export function PlayerRow({
   note: string;
   /** Persists a new note for `playerId` -- called on commit (Enter/blur), not on every keystroke. Trimming/clearing-on-empty is `usePlayerNotes`' job, not this component's. */
   onNoteChange: (playerId: string, note: string) => void;
+  /** This player's current star rating, 0 if unrated -- same "required, always-current" contract as `note`. */
+  rating: number;
+  /** Persists a new rating for `playerId`, called on every star click (see `usePlayerRatings`' "0 clears" convention). */
+  onRatingChange: (playerId: string, rating: number) => void;
 }) {
   const clickable = onSelect !== undefined && !disabled;
 
@@ -375,6 +442,7 @@ export function PlayerRow({
     >
       {/* Desktop: the fixed 7-column grid (see ROW_GRID_COLUMNS's comment). */}
       <div className={ROW_GRID_COLUMNS}>
+        <StarRating playerId={player.id} rating={rating} onRatingChange={onRatingChange} />
         <span className="text-muted-foreground">{player.position}</span>
         {/*
          * w-full is required, not decorative -- ROW_GRID_COLUMNS'
@@ -461,6 +529,12 @@ export function PlayerRow({
       <div className="flex flex-col gap-1 md:hidden">
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center row-inline-gap">
+            <StarRating
+              playerId={player.id}
+              rating={rating}
+              onRatingChange={onRatingChange}
+              className="shrink-0"
+            />
             <span className="text-muted-foreground">{player.position}</span>
             <span className="min-w-0 truncate font-body-sm">{player.name}</span>
           </span>
@@ -494,7 +568,12 @@ export function PlayerRow({
           &middot; {player.team}
           {player.byeWeek !== null && <> &middot; Bye {player.byeWeek}</>}
         </span>
-        <NotesCell playerId={player.id} note={note} onNoteChange={onNoteChange} className="w-full" />
+        <NotesCell
+          playerId={player.id}
+          note={note}
+          onNoteChange={onNoteChange}
+          className="w-full"
+        />
       </div>
     </div>
   );

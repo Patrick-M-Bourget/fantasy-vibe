@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -27,26 +27,54 @@ const DEFAULT_SORT_DIRECTION: Record<SortColumn, SortDirection> = {
   BYE: "asc",
 };
 
-const POSITION_FILTERS: readonly (Position | "ALL")[] = ["ALL", "QB", "RB", "WR", "TE", "DST", "K"];
+/**
+ * The position-tabs row's value type -- `Position | "ALL"` plus "STARRED", a
+ * filter-only pseudo-position (never a real player position, so it's kept
+ * out of `Position` itself -- that type also drives `RosterSlots`/
+ * `FLEX_ELIGIBLE_POSITIONS`/scoring, none of which "starred" means anything
+ * to). Mutually exclusive with every other tab, same single-select `Tabs`
+ * widget as the rest -- selecting "Star" shows starred players of ANY
+ * position, not starred-players-within-whatever-position-was-selected.
+ */
+export type PositionFilterValue = Position | "ALL" | "STARRED";
+
+const POSITION_FILTERS: readonly PositionFilterValue[] = [
+  "ALL",
+  "QB",
+  "RB",
+  "WR",
+  "TE",
+  "DST",
+  "K",
+  "STARRED",
+];
 
 /**
  * Pure, exported for direct unit testing (PlayerBoard.test.ts) rather than a
  * DOM-render test -- matches this repo's existing pattern of testing filter/
  * sort logic as plain functions (see rankings.test.ts, draftState.test.ts).
- * Both filters combine with AND: a position tab and a name search narrow the
- * same result set together, not independently.
+ * All three filters combine with AND: the position tab, a name search, and
+ * (when "STARRED" is the active tab) having any rating at all narrow the
+ * same result set together, not independently. `ratings` comes from
+ * `usePlayerRatings()` (playerRatings.ts) -- any rating 1-4 counts, there's
+ * no minimum-star threshold in v1.
  */
 export function filterPlayers(
   players: Player[],
-  positionFilter: Position | "ALL",
+  positionFilter: PositionFilterValue,
   nameQuery: string,
+  ratings: Record<string, number>,
 ): Player[] {
   const query = nameQuery.trim().toLowerCase();
-  return players.filter(
-    (p) =>
-      (positionFilter === "ALL" || p.position === positionFilter) &&
-      (query === "" || p.name.toLowerCase().includes(query)),
-  );
+  return players.filter((p) => {
+    const matchesFilter =
+      positionFilter === "ALL"
+        ? true
+        : positionFilter === "STARRED"
+          ? (ratings[p.id] ?? 0) > 0
+          : p.position === positionFilter;
+    return matchesFilter && (query === "" || p.name.toLowerCase().includes(query));
+  });
 }
 
 /**
@@ -128,8 +156,8 @@ function groupByTier(players: Player[]): { tier: number; players: Player[] }[] {
 export interface PlayerBoardState {
   nameQuery: string;
   setNameQuery: (value: string) => void;
-  positionFilter: Position | "ALL";
-  setPositionFilter: (value: Position | "ALL") => void;
+  positionFilter: PositionFilterValue;
+  setPositionFilter: (value: PositionFilterValue) => void;
   sortColumn: SortColumn;
   sortDirection: SortDirection;
   onSort: (column: SortColumn) => void;
@@ -145,9 +173,19 @@ export interface PlayerBoardState {
  * two-column grid (rows left, roster/recommendations sidebar right), not
  * confined to the rows' own column the way the combined `PlayerBoard`
  * below renders it.
+ *
+ * `ratings` is required, not internally sourced from `usePlayerRatings()` --
+ * same reasoning as `PlayerBoard`'s own `ratings` prop below: every caller
+ * already holds exactly one `usePlayerRatings()` instance (for the STAR
+ * column's click-to-rate), and this hook needs to read that SAME instance
+ * for the "STARRED" tab to filter correctly, not a second independent copy
+ * that could drift a render behind.
  */
-export function usePlayerBoard(players: Player[]): PlayerBoardState {
-  const [positionFilter, setPositionFilter] = useState<Position | "ALL">("ALL");
+export function usePlayerBoard(
+  players: Player[],
+  ratings: Record<string, number>,
+): PlayerBoardState {
+  const [positionFilter, setPositionFilter] = useState<PositionFilterValue>("ALL");
   const [nameQuery, setNameQuery] = useState("");
   const [sortColumn, setSortColumn] = useState<SortColumn>("PPG");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
@@ -162,8 +200,8 @@ export function usePlayerBoard(players: Player[]): PlayerBoardState {
   };
 
   const filtered = useMemo(
-    () => filterPlayers(players, positionFilter, nameQuery),
-    [players, positionFilter, nameQuery],
+    () => filterPlayers(players, positionFilter, nameQuery, ratings),
+    [players, positionFilter, nameQuery, ratings],
   );
 
   const tierGroups = useMemo(() => groupByTier(filtered), [filtered]);
@@ -227,12 +265,22 @@ export function PlayerBoardToolbar({
         />
         <Tabs
           value={positionFilter}
-          onValueChange={(v) => setPositionFilter(v as Position | "ALL")}
+          onValueChange={(v) => setPositionFilter(v as PositionFilterValue)}
         >
           <TabsList>
             {POSITION_FILTERS.map((position) => (
-              <TabsTrigger key={position} value={position}>
-                {position === "ALL" ? "All" : position}
+              <TabsTrigger
+                key={position}
+                value={position}
+                aria-label={position === "STARRED" ? "Starred" : undefined}
+              >
+                {position === "ALL" ? (
+                  "All"
+                ) : position === "STARRED" ? (
+                  <Star className="size-3.5" />
+                ) : (
+                  position
+                )}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -285,6 +333,8 @@ export function PlayerBoardRows({
   blockedPositions,
   notes,
   onNoteChange,
+  ratings,
+  onRatingChange,
   emptyMessage,
 }: {
   tierGroups: PlayerBoardState["tierGroups"];
@@ -297,6 +347,9 @@ export function PlayerBoardRows({
   /** Required in all three modes (unlike the Live/Mock-only props above) -- `usePlayerNotes()`'s output, same shared note store regardless of which view rendered this row. */
   notes: Record<string, string>;
   onNoteChange: (playerId: string, note: string) => void;
+  /** Required in all three modes, same as `notes` -- `usePlayerRatings()`'s output. */
+  ratings: Record<string, number>;
+  onRatingChange: (playerId: string, rating: number) => void;
   emptyMessage: string;
 }) {
   if (tierGroups.length === 0) {
@@ -323,6 +376,8 @@ export function PlayerBoardRows({
                 disabled={blockedPositions?.has(player.position) ?? false}
                 note={notes[player.id] ?? ""}
                 onNoteChange={onNoteChange}
+                rating={ratings[player.id] ?? 0}
+                onRatingChange={onRatingChange}
               />
             ))}
           </div>
@@ -354,6 +409,8 @@ export function PlayerBoard({
   recommendations,
   notes,
   onNoteChange,
+  ratings,
+  onRatingChange,
 }: {
   players: Player[];
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
@@ -370,8 +427,11 @@ export function PlayerBoard({
    */
   notes: Record<string, string>;
   onNoteChange: (playerId: string, note: string) => void;
+  /** Required, same reasoning as `notes` -- `usePlayerRatings()`'s output. Also what `usePlayerBoard` below reads for the "STARRED" tab, so this must be the exact same instance the caller uses for the STAR column, not a second one. */
+  ratings: Record<string, number>;
+  onRatingChange: (playerId: string, rating: number) => void;
 }) {
-  const board = usePlayerBoard(players);
+  const board = usePlayerBoard(players, ratings);
 
   return (
     <div className="space-y-4">
@@ -391,6 +451,8 @@ export function PlayerBoard({
         recommendations={recommendations}
         notes={notes}
         onNoteChange={onNoteChange}
+        ratings={ratings}
+        onRatingChange={onRatingChange}
         emptyMessage={
           board.nameQuery.trim() !== ""
             ? `No players match "${board.nameQuery.trim()}".`

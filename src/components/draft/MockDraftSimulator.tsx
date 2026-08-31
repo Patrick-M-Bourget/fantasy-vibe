@@ -38,6 +38,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { pickNumberToRound, pickNumberToTeamSlot, rosterIdsForTeamSlot } from "@/lib/draftState";
 import { usePlayerNotes } from "@/lib/playerNotes";
+import { usePlayerRatings } from "@/lib/playerRatings";
 import { simulateBotPick } from "@/lib/simulator";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
@@ -245,6 +246,7 @@ export function MockDraftSimulator({
 }: MockDraftSimulatorProps) {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
   const { notes, setNote } = usePlayerNotes();
+  const { ratings, setRating } = usePlayerRatings();
 
   useEffect(() => {
     let cancelled = false;
@@ -293,7 +295,7 @@ export function MockDraftSimulator({
     [state],
   );
 
-  const board = usePlayerBoard(availablePlayers);
+  const board = usePlayerBoard(availablePlayers, ratings);
 
   const recommendations = useMemo(
     () =>
@@ -403,6 +405,8 @@ export function MockDraftSimulator({
               blockedPositions={blocked}
               notes={notes}
               onNoteChange={setNote}
+              ratings={ratings}
+              onRatingChange={setRating}
               emptyMessage={
                 board.nameQuery.trim() !== ""
                   ? `No players match "${board.nameQuery.trim()}".`

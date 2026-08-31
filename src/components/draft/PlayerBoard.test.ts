@@ -29,33 +29,65 @@ const roster: Player[] = [
   player({ id: "4", name: "Pat Freiermuth", position: "TE" }),
 ];
 
+const noRatings: Record<string, number> = {};
+
 describe("filterPlayers", () => {
   it("returns everyone when position is ALL and the query is empty", () => {
-    expect(filterPlayers(roster, "ALL", "")).toEqual(roster);
+    expect(filterPlayers(roster, "ALL", "", noRatings)).toEqual(roster);
   });
 
   it("filters by position alone", () => {
-    expect(filterPlayers(roster, "TE", "")).toEqual([roster[2], roster[3]]);
+    expect(filterPlayers(roster, "TE", "", noRatings)).toEqual([roster[2], roster[3]]);
   });
 
   it("filters by a case-insensitive name substring alone", () => {
-    expect(filterPlayers(roster, "ALL", "pat")).toEqual([roster[0], roster[3]]);
-    expect(filterPlayers(roster, "ALL", "PAT")).toEqual([roster[0], roster[3]]);
+    expect(filterPlayers(roster, "ALL", "pat", noRatings)).toEqual([roster[0], roster[3]]);
+    expect(filterPlayers(roster, "ALL", "PAT", noRatings)).toEqual([roster[0], roster[3]]);
   });
 
   it("trims surrounding whitespace from the query", () => {
-    expect(filterPlayers(roster, "ALL", "  mahomes  ")).toEqual([roster[0]]);
+    expect(filterPlayers(roster, "ALL", "  mahomes  ", noRatings)).toEqual([roster[0]]);
   });
 
   it("combines position and name filters with AND, not OR", () => {
     // "Pat" matches Mahomes (QB) and Freiermuth (TE) by name; restricting to
     // TE should drop Mahomes even though his name alone would match.
-    expect(filterPlayers(roster, "TE", "pat")).toEqual([roster[3]]);
+    expect(filterPlayers(roster, "TE", "pat", noRatings)).toEqual([roster[3]]);
   });
 
   it("returns an empty array when nothing matches", () => {
-    expect(filterPlayers(roster, "ALL", "nobody-with-this-name")).toEqual([]);
-    expect(filterPlayers(roster, "K", "")).toEqual([]);
+    expect(filterPlayers(roster, "ALL", "nobody-with-this-name", noRatings)).toEqual([]);
+    expect(filterPlayers(roster, "K", "", noRatings)).toEqual([]);
+  });
+
+  describe("the STARRED tab", () => {
+    // roster[1] (Christian McCaffrey, RB) and roster[3] (Pat Freiermuth, TE)
+    // are rated; the other two are unrated (absent from the map entirely).
+    const someRated: Record<string, number> = { "2": 4, "4": 1 };
+
+    it("shows only players with any rating (1-4), regardless of position", () => {
+      expect(filterPlayers(roster, "STARRED", "", someRated)).toEqual([roster[1], roster[3]]);
+    });
+
+    it("returns everyone when position is ALL and no one is rated -- STARRED is a separate tab, not the default", () => {
+      expect(filterPlayers(roster, "ALL", "", someRated)).toEqual(roster);
+    });
+
+    it("is empty when nothing is rated", () => {
+      expect(filterPlayers(roster, "STARRED", "", noRatings)).toEqual([]);
+    });
+
+    it("still combines with the name search (AND, not OR)", () => {
+      expect(filterPlayers(roster, "STARRED", "kelce", someRated)).toEqual([]);
+      expect(filterPlayers(roster, "STARRED", "freiermuth", someRated)).toEqual([roster[3]]);
+    });
+
+    it("a rating of exactly 0 in the map counts as unrated, same as being absent entirely", () => {
+      expect(filterPlayers(roster, "STARRED", "", { "1": 0, ...someRated })).toEqual([
+        roster[1],
+        roster[3],
+      ]);
+    });
   });
 });
 

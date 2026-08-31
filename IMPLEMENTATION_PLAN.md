@@ -688,6 +688,77 @@ before implementing:
   switching back to the original session shows it never moved off its own
   original team count.
 
+## Phase 3.14 — Star ratings (STAR column + "Star" position filter) — done
+
+User request: a 4-star click-to-rate widget on every player row, plus a
+"Star" option in the position-tab filter that shows only rated players.
+Asked clarifying questions first since the two obvious design points both
+had a low-effort default that matched existing architecture, but were worth
+confirming rather than assuming:
+
+- **Visible/editable everywhere, like NOTES** -- Cheat Sheet, Live Draft,
+  and Mock Draft all show and can set the same rating, not a Cheat-Sheet-
+  only annotation. Reuses `playerNotes.ts`'s exact shared-hook pattern.
+- **"Star" is a single tab in the existing single-select position `Tabs`
+  row**, mutually exclusive with a real position (matches the row's
+  existing architecture exactly -- `positionFilter` was already a single
+  value, not a set) -- not a separate combinable "starred AND this
+  position" toggle.
+- **Any rating (1-4) counts as "starred"** for the filter -- no minimum-
+  star threshold control in v1.
+
+- **`playerRatings.ts`** (new): `usePlayerRatings()`, line-for-line the
+  same shape as `usePlayerNotes()` -- one `localStorage.playerRatings` map
+  (`Record<playerId, 1-4>`), shared across all three modes, never fed into
+  `valueScore`/VORP/tier. `setRating(id, 0)` clears the entry entirely
+  (never persisted as 0), matching `setNote`'s "empty clears" convention.
+- **`PlayerRow.tsx`**: new `StarRating` widget (four small `Star` buttons,
+  filled up to the current rating; clicking the already-set star clears
+  back to 0 rather than getting stuck once set) in a new STAR grid column
+  -- leftmost, before POS, both in the desktop 9-column grid
+  (`ROW_GRID_COLUMNS`) and the mobile stacked card. Every star click calls
+  `stopPropagation()`, same reason as `NotesCell` -- the row itself is a
+  "mark as drafted" click target in Live/Mock Draft.
+- **`PlayerBoard.tsx`**: new `PositionFilterValue = Position | "ALL" |
+  "STARRED"` -- kept separate from `Position` itself (which also drives
+  `RosterSlots`/`FLEX_ELIGIBLE_POSITIONS`/scoring, none of which "starred"
+  means anything to). `filterPlayers` gained a required 4th `ratings`
+  parameter; the "STARRED" branch checks `(ratings[p.id] ?? 0) > 0`
+  regardless of position. The "Star" tab renders a `Star` icon instead of a
+  position code. `usePlayerBoard`/`PlayerBoard`/`PlayerBoardRows` all gained
+  a required `ratings`/`onRatingChange` pair (same "required, not internally
+  sourced" contract `notes`/`onNoteChange` already had) -- required rather
+  than each hooking `usePlayerRatings()` internally, so every caller's STAR
+  column and STARRED-tab filter read the exact same hook instance instead
+  of two independent copies that could drift a render apart.
+- **`CheatSheet.tsx`/`LiveDraftBoard.tsx`/`MockDraftSimulator.tsx`**: each
+  gained one `usePlayerRatings()` call (alongside the existing
+  `usePlayerNotes()` call), threaded down to `PlayerBoard`/`usePlayerBoard`/
+  `PlayerBoardRows` exactly like `notes`/`setNote` already is.
+  `LibraryView.tsx` gained an isolated, non-persisted `galleryRatings` demo
+  state, same reasoning as its existing `galleryNotes` -- the gallery's
+  synthetic "g1".."g4" fixture ids must never write into the real, shared
+  `playerRatings` key.
+- **Verified**: `playerRatings.test.ts` (new, mirrors `playerNotes.test.ts`
+  exactly: persistence, clearing via 0, multi-player independence, survives
+  remount, malformed/out-of-range data dropped on read) + 6 new
+  `PlayerBoard.test.ts` cases for the STARRED branch of `filterPlayers`
+  (any rating counts, ALL doesn't implicitly include ratings, empty when
+  nothing's rated, combines with name search via AND, a stored 0 counts as
+  unrated). 182/182 tests, `tsc -b` and `eslint` clean (same pre-existing
+  warning category only). Live-verified in the running dev server via
+  three Playwright scripts covering: clicking a star persists it and
+  clicking the same star again clears it; the STARRED tab shows exactly
+  the rated player(s) and works identically on both Cheat Sheet and Live
+  Draft; a rating set on one page is immediately visible/shared on
+  another (confirming the single-shared-store design, not per-mode
+  copies); the STAR column renders in both the desktop grid and the
+  mobile stacked card (discovered along the way: `PlayerRow` renders BOTH
+  layouts into the DOM simultaneously and toggles visibility via
+  `hidden md:grid`/`md:hidden` CSS, not conditional rendering -- every
+  row's rate buttons appear twice in a raw DOM query, `:visible` is
+  required to count only the one the viewport is actually showing).
+
 ## Data model (shared across phases)
 
 ```
@@ -697,6 +768,7 @@ DraftPick { pickNumber, teamSlot, playerId }
 DraftState { pickSlot, picks: DraftPick[], currentPick: number }
 LiveDraftSession { id, name, createdAt, teamCount, rounds, state: DraftState }  -- one saved Live Draft; see Phase 3.13
 PlayerNotes: Record<sleeperPlayerId, string>  -- localStorage.playerNotes, independent of the above (see Phase 3.10)
+PlayerRatings: Record<sleeperPlayerId, 1-4>  -- localStorage.playerRatings, independent of the above (see Phase 3.14)
 ```
 
 - `DraftConfig.pickSlot` is your **real** draft position — set once in Config, used by Live Draft's snake-order math ("which picks are mine").
