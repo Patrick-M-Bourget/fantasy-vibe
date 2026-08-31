@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -114,6 +115,21 @@ function GallerySection({ title, children }: { title: string; children: React.Re
 }
 
 export function LibraryView() {
+  // Local, non-persisted demo state -- deliberately NOT the real
+  // usePlayerNotes() hook, since this gallery's fixture ids ("g1".."g4")
+  // aren't real players and would otherwise write fake entries into the
+  // real, shared playerNotes localStorage key.
+  const [galleryNotes, setGalleryNotes] = useState<Record<string, string>>({});
+  const setGalleryNote = (playerId: string, note: string) => {
+    setGalleryNotes((prev) => {
+      const trimmed = note.trim();
+      const next = { ...prev };
+      if (trimmed === "") delete next[playerId];
+      else next[playerId] = trimmed;
+      return next;
+    });
+  };
+
   return (
     <PageHeader title="Component Library" description="Dev-only gallery of every shared component.">
       <div className="space-y-8">
@@ -205,14 +221,23 @@ export function LibraryView() {
           <div className="w-full">
             <PlayerRowHeader sortColumn="PPG" sortDirection="desc" onSort={() => {}} />
             {GALLERY_PLAYERS.map((player) => (
-              <PlayerRow key={player.id} player={player} />
+              <PlayerRow
+                key={player.id}
+                player={player}
+                note={galleryNotes[player.id] ?? ""}
+                onNoteChange={setGalleryNote}
+              />
             ))}
           </div>
         </GallerySection>
 
         <GallerySection title="PlayerBoard (the one tiered-board implementation, reused by all 3 modes)">
           <div className="w-full">
-            <PlayerBoard players={GALLERY_PLAYERS} />
+            <PlayerBoard
+              players={GALLERY_PLAYERS}
+              notes={galleryNotes}
+              onNoteChange={setGalleryNote}
+            />
           </div>
         </GallerySection>
 

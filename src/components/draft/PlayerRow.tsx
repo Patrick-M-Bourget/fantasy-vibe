@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { ChevronDown, ChevronsUpDown, ChevronUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import type { Player } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** The subset of columns a user can sort by -- STATUS has no natural order, so it's excluded. */
+/** The subset of columns a user can sort by -- STATUS and NOTES have no natural order, so both are excluded. */
 export type SortColumn = "POS" | "PLAYER" | "PPG" | "PROJ" | "ADP" | "TEAM" | "BYE";
 export type SortDirection = "asc" | "desc";
 
@@ -36,9 +38,9 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * whether a cell's content has its own explicit width (the Badge does, via
  * `w-fit`) or not.
  *
- * `hidden md:grid`: eight fixed-width columns plus gaps run well past a
+ * `hidden md:grid`: nine fixed-width columns plus gaps run well past a
  * phone's viewport width, forcing the whole row into horizontal scroll --
- * there's no fluid reflow that keeps seven numeric/text columns legible at
+ * there's no fluid reflow that keeps eight numeric/text columns legible at
  * 375px. Below `md` (768px, this app's one existing breakpoint -- see
  * `use-mobile.ts`), this template -- and everything using it, including
  * `PlayerRowHeader` -- disappears entirely in favor of PlayerRow's own
@@ -47,9 +49,16 @@ export const SORTABLE_COLUMNS: readonly { key: SortColumn; label: string }[] = [
  * PROJ gets 3.5rem, not PPG's 3rem -- a season total ("320.4") runs a digit
  * wider than a per-game average ("22.9"), same reasoning as BYE's own
  * 3.5rem for "Bye 14".
+ *
+ * NOTES (last column, 8rem) is the one exception to "every track holds a
+ * fixed, ranking-derived value" -- freeform user text, truncated when
+ * idle and swapped for an inline `Input` while editing (`NotesCell`
+ * below). 8rem fits a short tag ("watch role", "buy the dip") without
+ * making the row noticeably wider; longer notes truncate, same `truncate`
+ * pattern already used for the player name and badge cells.
  */
 const ROW_GRID_COLUMNS =
-  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem] md:items-center md:justify-items-start md:row-column-gap";
+  "hidden md:grid md:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3.5rem_3rem_3rem_3.5rem_6.5rem_8rem] md:items-center md:justify-items-start md:row-column-gap";
 
 /** One decimal place, "--" for null -- shared by the ADP and PPG columns. */
 function formatDecimal(value: number | null): string {
@@ -157,6 +166,7 @@ export function PlayerRowHeader({
         />
       ))}
       <span>STATUS</span>
+      <span>NOTES</span>
     </div>
   );
 }
@@ -185,12 +195,105 @@ export function PlayerRowHeader({
  * No per-row tier badge -- tier is signaled by PlayerBoard's section
  * grouping/header, per PRD.md's UI layout ("the tier boundary itself is the
  * layout signal, not a cell value"). Repeating it per row would be clutter.
+ *
+ * NOTES is user-authored freeform text (`playerNotes.ts`), not derived from
+ * any data source -- editable identically in all three modes (Cheat Sheet,
+ * Live Draft, Mock Draft all pass the same `usePlayerNotes()`-backed
+ * `note`/`onNoteChange`), unlike `highlightLabel`/`disabled`/`onSelect`
+ * which are Live/Mock-only or vary by mode. See `NotesCell` below for the
+ * click-to-edit behavior itself.
  */
+/**
+ * The NOTES column's click-to-edit cell -- local `editing`/`draft` state
+ * only (the actual saved value lives in `playerNotes.ts`'s localStorage-
+ * backed hook, one level up; this component never owns it). Idle: a plain
+ * button showing the current note, truncated, or a muted "+ Note" prompt
+ * when there isn't one. Editing: swaps for an `Input`, autofocused with the
+ * current note pre-filled -- Enter or blur commits, Escape reverts to the
+ * last-saved value without saving.
+ *
+ * Every interaction here calls `stopPropagation()` -- `PlayerRow`'s own
+ * wrapping `div` is itself a click/Enter/Space-activated "mark as drafted"
+ * target in Live Draft/Mock Draft (see `PlayerRow`'s `onClick`/`onKeyDown`
+ * below); without stopping propagation, starting an edit, clicking into the
+ * input, or typing a space in a note would also fire that handler.
+ */
+function NotesCell({
+  playerId,
+  note,
+  onNoteChange,
+  className,
+}: {
+  playerId: string;
+  note: string;
+  onNoteChange: (playerId: string, note: string) => void;
+  className?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(note);
+
+  const commit = () => {
+    onNoteChange(playerId, draft);
+    setEditing(false);
+  };
+
+  if (editing) {
+    return (
+      <Input
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") {
+            setDraft(note);
+            setEditing(false);
+          }
+        }}
+        placeholder="Add a note..."
+        aria-label={`Note for this player`}
+        className={cn("h-6 px-1.5 py-0 text-body-sm", className)}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        setDraft(note);
+        setEditing(true);
+      }}
+      className={cn(
+        // w-full + min-w-0 are both required, not decorative -- see the
+        // matching comment on PLAYER's cell above for the full mechanism
+        // (ROW_GRID_COLUMNS' justify-items-start means a grid item sizes to
+        // its own content unless explicitly stretched; without w-full this
+        // button isn't actually clamped to its 8rem track at all, so a
+        // long note "fits" only because there's nothing to its right to
+        // visibly collide with -- it's still silently wider than NOTES'
+        // header, just not obviously so).
+        "w-full min-w-0 truncate text-left text-muted-foreground transition-colors hover:text-foreground",
+        !note && "italic",
+        className,
+      )}
+    >
+      {note || "+ Note"}
+    </button>
+  );
+}
+
 export function PlayerRow({
   player,
   onSelect,
   highlightLabel = null,
   disabled = false,
+  note,
+  onNoteChange,
 }: {
   player: Player;
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
@@ -213,6 +316,10 @@ export function PlayerRow({
    * actually had room for.
    */
   disabled?: boolean;
+  /** This player's current note, "" if none -- always a required, always-current value (never stale local state), same as every other displayed field. */
+  note: string;
+  /** Persists a new note for `playerId` -- called on commit (Enter/blur), not on every keystroke. Trimming/clearing-on-empty is `usePlayerNotes`' job, not this component's. */
+  onNoteChange: (playerId: string, note: string) => void;
 }) {
   const clickable = onSelect !== undefined && !disabled;
 
@@ -244,8 +351,23 @@ export function PlayerRow({
       {/* Desktop: the fixed 7-column grid (see ROW_GRID_COLUMNS's comment). */}
       <div className={ROW_GRID_COLUMNS}>
         <span className="text-muted-foreground">{player.position}</span>
-        <span className="flex min-w-0 items-center row-inline-gap">
-          <span className="truncate font-body-sm">{player.name}</span>
+        {/*
+         * w-full is required, not decorative -- ROW_GRID_COLUMNS'
+         * `justify-items-start` (deliberate, for the badge/STATUS cells)
+         * means a grid item defaults to sizing itself to its own CONTENT
+         * rather than stretching to fill its track. Without an explicit
+         * width, this cell (name + an optional badge) never gets clamped
+         * to the 1fr PLAYER track at all, so `min-w-0`/`truncate` inside it
+         * have nothing to shrink against and it overflows into ADP/TEAM's
+         * columns instead of truncating -- only visible on a long name
+         * sharing this cell with a badge, at a narrow enough PLAYER track
+         * (surfaced by NOTES' new 8rem column eating into that width).
+         * `width: 100%` here is relative to the grid AREA (the track), not
+         * affected by justify-items, so it forces the real boundary this
+         * cell was missing.
+         */}
+        <span className="flex w-full min-w-0 items-center row-inline-gap">
+          <span className="min-w-0 truncate font-body-sm">{player.name}</span>
           {highlightLabel && (
             <Badge
               variant="outline"
@@ -279,21 +401,25 @@ export function PlayerRow({
         ) : (
           <span />
         )}
+        <NotesCell playerId={player.id} note={note} onNoteChange={onNoteChange} />
       </div>
 
       {/*
-       * Mobile: stacked card standing in for the same seven fields --
+       * Mobile: stacked card standing in for the same eight fields --
        * position + name + highlight badge on their own line (room to breathe
        * since there's no column to keep them aligned with), the remaining
-       * four numeric/text fields collapsed into one muted summary line, and
-       * the injury badge floated to the far right of the top line where a
-       * thumb-scanning eye lands first.
+       * four numeric/text fields collapsed into one muted summary line, the
+       * injury badge floated to the far right of the top line where a
+       * thumb-scanning eye lands first, and NOTES on its own final line
+       * (full width here, unlike the desktop grid's fixed 8rem column --
+       * mobile has the room, and a note is exactly the kind of thing you'd
+       * want to read/edit without a phone-width truncation fight).
        */}
       <div className="flex flex-col gap-1 md:hidden">
         <div className="flex items-center justify-between gap-2">
           <span className="flex min-w-0 items-center row-inline-gap">
             <span className="text-muted-foreground">{player.position}</span>
-            <span className="truncate font-body-sm">{player.name}</span>
+            <span className="min-w-0 truncate font-body-sm">{player.name}</span>
           </span>
           {player.injuryStatus && (
             <Badge
@@ -325,6 +451,7 @@ export function PlayerRow({
           &middot; {player.team}
           {player.byeWeek !== null && <> &middot; Bye {player.byeWeek}</>}
         </span>
+        <NotesCell playerId={player.id} note={note} onNoteChange={onNoteChange} className="w-full" />
       </div>
     </div>
   );

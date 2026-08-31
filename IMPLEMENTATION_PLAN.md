@@ -52,7 +52,7 @@ Expected result: shrinks the universe from ~3,237 (position-filtered only) to ro
 - Tier-grouped sections (not a flat table) — the tier boundary itself is the layout signal, not a cell value
 - Position pills filter which players appear; tier grouping stays intact within the filtered set
 - Recomputes on scoring-type change
-- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card. (Phase 3.9 added an 8th column, PROJ, between PPG and ADP -- display-only, doesn't feed `valueScore`/tier the way ADP/PPG do.)
+- `PlayerRow`/`PlayerRowHeader` (built here, reused by every later phase) render columns POS/PLAYER/PPG/ADP/TEAM/BYE/STATUS via one shared CSS grid template — not flex, since flex + a conditionally-rendered STATUS badge let each row's layout drift independently (a real bug found post-launch; see `.agent/memory/lessons.md`). ADP (`Player.adpValue`, the raw draft-slot number) and PPG (`Player.pointsPerGame`) are the actual numbers `valueScore`/tier are computed from, surfaced for transparency; the STATUS column shows a bare status badge (OUT/IR/Doubtful) whenever Sleeper's live `injuryStatus` is non-null and is otherwise empty — one tag, not a card. (Phase 3.9 added an 8th column, PROJ, between PPG and ADP -- display-only, doesn't feed `valueScore`/tier the way ADP/PPG do. Phase 3.10 added a 9th, NOTES, at the end -- see its own phase entry.)
 - **Name search + position filter, both in `PlayerBoard`** (shared by all three modes, not re-implemented per mode): a case-insensitive substring match against `player.name`, combined with the position tabs via AND (`filterPlayers`, unit-tested in `PlayerBoard.test.ts`). The search input, position tabs, and `PlayerRowHeader` all stick together as one block (`sticky top-0` on their shared wrapper, not on each independently — two independently-sticky siblings at the same offset would overlap instead of stacking) so the board stays filterable/scannable no matter how far down a long tier list you've scrolled
 
 **FR1.5 — Data freshness controls** (Config screen)
@@ -105,7 +105,7 @@ shared `PlayerBoard`/`RecommendationPanel`, not a Live-Draft-only fork). The Che
 Sheet's tier ordering/valueScore are untouched by any of this.
 
 - **Sortable columns (`PlayerBoard`/`PlayerRow`):** POS/PLAYER/PPG/PROJ/ADP/TEAM/BYE are
-  clickable headers (STATUS has no natural order, so it's excluded); clicking toggles
+  clickable headers (STATUS and NOTES have no natural order, so both are excluded); clicking toggles
   asc/desc, clicking a different column switches to it at that column's own sensible
   default direction (numeric "best first," text A-Z). Sorting applies **within each
   tier section**, not as a flat list -- tier membership/order from `rankings.ts` stays
@@ -209,13 +209,14 @@ here forks per-mode logic.
   alone stays single-column since there's no board to scroll past.
 - **Mobile/tablet layout (`PlayerRow`/`PlayerBoard`):** confirmed with the user this
   tool is sometimes used on a phone or tablet at an in-person draft, not just a
-  laptop. `PlayerRow`'s fixed-column grid (`ROW_GRID_COLUMNS`, 8 columns as of Phase
-  3.9's PROJ column) has no fluid reflow that stays legible under ~768px, so it --
+  laptop. `PlayerRow`'s fixed-column grid (`ROW_GRID_COLUMNS`, 9 columns as of Phase
+  3.10's NOTES column) has no fluid reflow that stays legible under ~768px, so it --
   and `PlayerRowHeader`, which shares the same template -- now only renders at `md:`
   and up (this app's one existing breakpoint, from `use-mobile.ts`'s sidebar-collapse
   logic). Below `md`, `PlayerRow` renders a stacked card instead: position/name/
   highlight badge on one line, the injury badge floated right, PPG/PROJ/ADP/team/bye
-  collapsed into one muted summary line. Losing `PlayerRowHeader` below `md` also
+  collapsed into one muted summary line, and NOTES (editable there too, full-width --
+  see Phase 3.10) on its own final line. Losing `PlayerRowHeader` below `md` also
   loses its column-sort buttons, so
   `PlayerBoardToolbar` gained a mobile-only `Select` (built from `SORTABLE_COLUMNS`,
   moved out of `PlayerRow.tsx` so both files can use it) plus a direction-toggle
@@ -387,6 +388,73 @@ recency-weighted historical average) stays the sole ranking input.
   running dev server that the new column doesn't reintroduce the Live
   Draft header-alignment bug from Phase 2.5's fix.
 
+## Phase 3.10 — Per-player notes (NOTES column) — done
+
+User request: un-defers a Non-goal PRD.md had explicitly listed ("Manual
+rank overrides... notes. Algorithm's output is final for v1") -- flagged to
+the user first, then proceeded once acknowledged. Scoped via clarifying
+questions: editable identically in all three modes (not Cheat-Sheet-only);
+a dedicated grid column, not a second line under the player name; short
+single-line text, not a rich multi-line editor; and shown only on the
+tiered player board (Cheat Sheet/Live Draft/Mock Draft's available-players
+list) -- not RosterPanel, PickLog, or the draft-complete summary grids.
+
+- **`playerNotes.ts` (new):** `usePlayerNotes()`, same persistence pattern
+  as `draftConfig.ts` -- one shared `localStorage.playerNotes` map
+  (`Record<sleeperPlayerId, string>`), deliberately NOT part of
+  `Player`/`StaticPlayerRecord` (a note is pure annotation, unrelated to
+  ranking) and deliberately NOT draft-scoped (resetting/completing a
+  live/mock draft never touches it -- a note is about the real player, not
+  one draft run). Called independently by Cheat Sheet, Live Draft, and Mock
+  Draft, same as each already independently calls `buildRankings`/
+  `getSleeperPlayerCache` -- localStorage itself is the single source of
+  truth, so three hook instances reading/writing the same key stay
+  consistent without a shared React ancestor.
+- **`PlayerRow.tsx` (`NotesCell`, new):** click-to-edit -- idle state is a
+  truncated button ("+ Note" when empty), click swaps it for an
+  autofocused `Input` seeded with the current value; Enter or blur commits,
+  Escape reverts. Every interaction stops propagation, since `PlayerRow`'s
+  own wrapping `div` is itself a click/Enter/Space "mark as drafted" target
+  in Live Draft/Mock Draft. NOTES added as a 9th grid column (`ROW_GRID_COLUMNS`,
+  8rem, last) and as its own full-width line in the `md:hidden` mobile
+  stacked card (editable there too, per the "everywhere" decision).
+- **Real bug found and fixed while adding the column, not caused by
+  `NotesCell` itself:** `ROW_GRID_COLUMNS`' `justify-items-start` means a
+  grid item defaults to sizing itself to its own CONTENT rather than
+  stretching to fill its track. The PLAYER cell (name + an optional
+  "Best value & need"-style badge) was never actually clamped to its 1fr
+  track's real width -- harmless while that track had enough room, but
+  NOTES' new 8rem column (on top of Phase 3.9's PROJ) finally narrowed it
+  enough, in Live Draft/Mock Draft's two-column layout, to expose it: long
+  names + a badge overflowed into the next columns instead of truncating.
+  Fixed with an explicit `w-full` on the PLAYER cell (and, for the same
+  reason, on `NotesCell`'s own idle-state button) -- `width: 100%` on a
+  grid item resolves against the grid area regardless of `justify-items`,
+  giving `min-w-0`/`truncate` a real boundary to shrink against. Known
+  residual edge case, not further chased: a very long name sharing a row
+  with the longest badge label ("Best value & need") can still lose the
+  name entirely in Live/Mock Draft's narrower two-column layout -- the
+  badge (`shrink-0`) wins the remaining space, same trade-off this file
+  already made for STATUS's badge.
+- **Threading:** `notes`/`onNoteChange` added as required props on
+  `PlayerBoardRows` and the combined `PlayerBoard` (unlike `onSelect`/
+  `recommendations`, which are Live/Mock-only and stay optional) --
+  `CheatSheet.tsx`, `LiveDraftBoard.tsx`, and `MockDraftSimulator.tsx` each
+  call `usePlayerNotes()` and pass it down. `LibraryView`'s component
+  gallery gets its own local, non-persisted `useState` instead of the real
+  hook -- its fixture ids ("g1".."g4") aren't real players and would
+  otherwise write fake entries into the real, shared `playerNotes` key.
+- **Verified**: this repo's established test convention is pure-function/
+  hook tests only (confirmed via a grep -- no prior use of
+  `@testing-library/react`'s `render()` anywhere in the suite), so
+  `usePlayerNotes()` got full unit coverage (9 tests: persistence, trim,
+  empty-clears, multi-player independence, malformed-data recovery) while
+  the click-to-edit UI itself was verified live in the running dev server
+  -- add/edit/persist-across-reload on Cheat Sheet, the same note appearing
+  in Live Draft and Mock Draft, an edit made from Mock Draft reflecting
+  back on Cheat Sheet, and the mobile stacked-card variant. 153/153 tests,
+  `tsc -b` and `eslint` clean (same pre-existing warning category only).
+
 ## Data model (shared across phases)
 
 ```
@@ -394,6 +462,7 @@ DraftConfig { teamCount, pickSlot, scoringType, rosterSlots: {QB,RB,WR,TE,FLEX,D
 Player { id, name, team, position, byeWeek, injuryStatus, adpRank, adpValue, pointsPerGame, projectedPoints, vorp, valueScore, tier }
 DraftPick { pickNumber, teamSlot, playerId }
 DraftState { pickSlot, picks: DraftPick[], currentPick: number }
+PlayerNotes: Record<sleeperPlayerId, string>  -- localStorage.playerNotes, independent of the above (see Phase 3.10)
 ```
 
 - `DraftConfig.pickSlot` is your **real** draft position — set once in Config, used by Live Draft's snake-order math ("which picks are mine").

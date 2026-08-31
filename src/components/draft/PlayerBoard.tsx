@@ -283,6 +283,8 @@ export function PlayerBoardRows({
   onSelect,
   recommendations,
   blockedPositions,
+  notes,
+  onNoteChange,
   emptyMessage,
 }: {
   tierGroups: PlayerBoardState["tierGroups"];
@@ -292,6 +294,9 @@ export function PlayerBoardRows({
   recommendations?: Recommendations;
   /** Live Draft/Mock Draft only -- positions with no roster room left for the relevant team (see RosterPanel's `blockedPositions`). Undefined on the stateless Cheat Sheet, where there's no roster to check against. */
   blockedPositions?: Set<Position>;
+  /** Required in all three modes (unlike the Live/Mock-only props above) -- `usePlayerNotes()`'s output, same shared note store regardless of which view rendered this row. */
+  notes: Record<string, string>;
+  onNoteChange: (playerId: string, note: string) => void;
   emptyMessage: string;
 }) {
   if (tierGroups.length === 0) {
@@ -316,6 +321,8 @@ export function PlayerBoardRows({
                 onSelect={onSelect}
                 highlightLabel={highlightLabelFor(player.id, recommendations)}
                 disabled={blockedPositions?.has(player.position) ?? false}
+                note={notes[player.id] ?? ""}
+                onNoteChange={onNoteChange}
               />
             ))}
           </div>
@@ -345,12 +352,24 @@ export function PlayerBoard({
   players,
   onSelect,
   recommendations,
+  notes,
+  onNoteChange,
 }: {
   players: Player[];
   /** Reserved for Phase 2/3 (mark drafted / make a pick) -- unused in the stateless Cheat Sheet. */
   onSelect?: (player: Player) => void;
   /** Live Draft only -- highlights the best-value/best-at-need rows. Undefined on the stateless Cheat Sheet. */
   recommendations?: Recommendations;
+  /**
+   * Required, not internally sourced from `usePlayerNotes()` the way
+   * `usePlayerBoard` is above -- unlike search/filter/sort state (which is
+   * genuinely private to one board instance), notes are the same shared
+   * store across every caller, and LibraryView's component gallery needs to
+   * pass its own isolated, non-persisted demo state instead of touching
+   * real localStorage with its synthetic "g1"/"g2" player ids.
+   */
+  notes: Record<string, string>;
+  onNoteChange: (playerId: string, note: string) => void;
 }) {
   const board = usePlayerBoard(players);
 
@@ -370,6 +389,8 @@ export function PlayerBoard({
         tierGroups={board.tierGroups}
         onSelect={onSelect}
         recommendations={recommendations}
+        notes={notes}
+        onNoteChange={onNoteChange}
         emptyMessage={
           board.nameQuery.trim() !== ""
             ? `No players match "${board.nameQuery.trim()}".`

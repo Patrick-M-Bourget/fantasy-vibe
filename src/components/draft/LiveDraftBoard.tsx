@@ -31,6 +31,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rosterIdsForTeamSlot } from "@/lib/draftState";
 import type { LiveDraftStateActions } from "@/lib/draftState";
+import { usePlayerNotes } from "@/lib/playerNotes";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
 import { staticPlayers } from "@/lib/staticPlayers";
@@ -67,6 +68,7 @@ export function LiveDraftBoard({
   onTheClock: number;
 }) {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
+  const { notes, setNote } = usePlayerNotes();
 
   // Which team slot the next marked-drafted player is attributed to -- FR2.1
   // is "mark any player as drafted by anyone," so this is a plain select,
@@ -300,6 +302,8 @@ export function LiveDraftBoard({
               onSelect={handleSelect}
               recommendations={recommendations}
               blockedPositions={blocked}
+              notes={notes}
+              onNoteChange={setNote}
               emptyMessage={
                 board.nameQuery.trim() !== ""
                   ? `No players match "${board.nameQuery.trim()}".`

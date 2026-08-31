@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { pickNumberToRound, pickNumberToTeamSlot, rosterIdsForTeamSlot } from "@/lib/draftState";
+import { usePlayerNotes } from "@/lib/playerNotes";
 import { simulateBotPick } from "@/lib/simulator";
 import { getSleeperPlayerCache } from "@/lib/sleeper";
 import { buildRankings } from "@/lib/rankings";
@@ -243,6 +244,7 @@ export function MockDraftSimulator({
   isYourTurn,
 }: MockDraftSimulatorProps) {
   const [statuses, setStatuses] = useState<SleeperPlayerStatus[]>([]);
+  const { notes, setNote } = usePlayerNotes();
 
   useEffect(() => {
     let cancelled = false;
@@ -398,6 +400,8 @@ export function MockDraftSimulator({
               onSelect={handleSelect}
               recommendations={recommendations}
               blockedPositions={blocked}
+              notes={notes}
+              onNoteChange={setNote}
               emptyMessage={
                 board.nameQuery.trim() !== ""
                   ? `No players match "${board.nameQuery.trim()}".`
